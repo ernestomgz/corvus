@@ -92,7 +92,7 @@ Use `Test` to verify login works.
 Corvus Sync: Sync Current Note
 ```
 
-3. Review the preview modal.
+3. Review the preview modal. Filter by **New**, **Updated**, **Invalid**, or **Unchanged**. **Apply Selected** saves your selection across all filters. Invalid and unchanged cards are skipped.
 4. Click `Apply Selected`.
 
 If Corvus creates new cards without source IDs, the plugin writes those IDs back into the note.
@@ -205,4 +205,5 @@ This plugin expects these Corvus endpoints to exist:
 - The note sync command imports only the current note.
 - The custom study preset command expands both companion fields one level from notes linked by the preset note.
 - Corvus remains responsible for markdown parsing, preview generation, media handling, and deck creation below the configured root.
+- The plugin sends `selected_only: true` when applying a preview. Only decisions marked `apply` select a card. Omitted entries are skipped.
 - If the note changes after preview, the plugin refuses to write IDs back and asks you to run sync again.

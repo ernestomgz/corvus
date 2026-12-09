@@ -124,7 +124,7 @@ export interface ApplyDecision {
 
 export interface ApplyCardResult {
   index: number;
-  status: "created" | "updated" | "skipped" | "unchanged" | string;
+  status: "created" | "updated" | "skipped" | "unchanged" | "invalid";
   import_id: string | null;
   card_id: string | null;
   marker_line: number | null;
@@ -139,6 +139,8 @@ export interface ApplyResponse {
     created: number;
     updated: number;
     skipped: number;
+    invalid?: number;
+    unchanged?: number;
     failed: number;
     decks_created: number;
     media_copied?: number;

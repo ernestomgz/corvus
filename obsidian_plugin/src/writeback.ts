@@ -21,6 +21,7 @@ export async function writeBackImportIds(
   const grouped = new Map<number, WritebackGroup>();
 
   for (const applied of result.cards) {
+    if (applied.status !== "created" && applied.status !== "updated") continue;
     const previewCard = previewByIndex.get(applied.index);
     if (!previewCard || !previewCard.will_write_back_id || !applied.import_id) {
       continue;

@@ -1,227 +1,77 @@
 {% extends 'base.html' %}
-{% load card_rendering %}
 {% block title %}Preview Markdown Import | Corvus{% endblock %}
 {% block content %}
-<div class="mx-auto max-w-5xl space-y-6">
-    <header class="flex flex-col gap-2">
-        <h1 class="text-2xl font-semibold">Preview Markdown Import</h1>
-        <p class="text-sm text-gray-500">Review the cards before applying changes to your collection.</p>
-    </header>
+<div class="mx-auto max-w-5xl space-y-5">
+    <h1 class="text-2xl font-semibold">Preview Markdown Import</h1>
 
-    <section class="rounded border bg-white p-6 shadow space-y-4">
-        <div class="flex items-center justify-between">
-            <div>
-                <h2 class="text-lg font-semibold text-gray-700">Progress</h2>
-                <p class="text-sm text-gray-500">
-                    {{ progress }}% parsed · {{ summary.creates|default:0 }} new · {{ summary.updates|default:0 }} updates · {{ summary.unchanged|default:0 }} unchanged
-                </p>
-            </div>
-            <div class="min-w-[160px]">
-                <div class="h-3 rounded-full bg-gray-200">
-                    <div class="h-3 rounded-full bg-indigo-500 transition-all" style="width: {{ progress }}%;"></div>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    {% if has_errors %}
-        <div class="rounded border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-            Some notes contain validation errors. Fix the source files and upload them again before applying.
-        </div>
-    {% endif %}
-    {% if summary.unchanged %}
-        <div class="rounded border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-            {{ summary.unchanged }} existing card{{ summary.unchanged|pluralize }} are unchanged and will be skipped automatically.
-        </div>
+    {% if invalid_count %}
+        <p class="rounded border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            {{ invalid_count }} invalid card{{ invalid_count|pluralize }} will be skipped. To add them later, fix the source and select those cards in the next preview.
+        </p>
     {% endif %}
 
-    <form method="post" class="space-y-6">
+    <form method="post" id="markdown-preview" class="space-y-4">
         {% csrf_token %}
-        <section class="rounded border bg-white p-6 shadow space-y-4">
-            <h2 class="text-lg font-semibold text-gray-700">New Cards ({{ new_cards|length }})</h2>
-            {% if new_cards %}
-                <div class="grid gap-4 md:grid-cols-2">
-                    {% for card in new_cards %}
-                        <div class="rounded border {% if card.errors %}border-red-300{% else %}border-gray-200{% endif %} bg-gray-50 p-4 space-y-3">
-                            <div class="flex items-start justify-between gap-4">
-                                <div>
-                                    <div class="text-xs uppercase tracking-wide text-gray-500">Deck</div>
-                                    <div class="text-sm text-gray-700">{{ card.target_deck_path }}</div>
-                                    <div class="text-xs text-gray-500">{{ card.source_path }} · Line {{ card.marker_line }}</div>
-                                    {% if card.import_id %}
-                                        <div class="text-xs uppercase tracking-wide text-gray-500 mt-1">ID</div>
-                                        <div class="text-sm text-gray-700 font-mono">{{ card.import_id }}</div>
-                                    {% else %}
-                                        <div class="text-xs uppercase tracking-wide text-gray-500 mt-1">ID</div>
-                                        <div class="text-sm text-gray-400">Auto-generated</div>
-                                    {% endif %}
-                                </div>
-                                <div class="flex flex-col gap-1 text-xs text-gray-500">
-                                    <label class="inline-flex items-center gap-1">
-                                        <input type="radio" name="card-{{ card.index }}-decision" value="imported" class="text-indigo-600" checked>
-                                        <span>Import</span>
-                                    </label>
-                                    <label class="inline-flex items-center gap-1">
-                                        <input type="radio" name="card-{{ card.index }}-decision" value="skip" class="text-indigo-600">
-                                        <span>Skip</span>
-                                    </label>
-                                </div>
-                            </div>
-                            {% if card.errors %}
-                                <div class="rounded border border-red-200 bg-red-50 p-3 text-xs text-red-700 space-y-1">
-                                    {% for error in card.errors %}
-                                        <p>{{ error }}</p>
-                                    {% endfor %}
-                                </div>
-                            {% endif %}
-                            {% if card.warnings %}
-                                <div class="rounded border border-yellow-200 bg-yellow-50 p-3 text-xs text-yellow-700 space-y-1">
-                                    {% for warning in card.warnings %}
-                                        <p>{{ warning }}</p>
-                                    {% endfor %}
-                                </div>
-                            {% endif %}
-                            <div>
-                                <div class="text-xs uppercase tracking-wide text-gray-500">Front</div>
-                                <div class="mt-1 text-sm text-gray-800 rendered-card">{{ card.front_md|render_card }}</div>
-                            </div>
-                            <div>
-                                <div class="text-xs uppercase tracking-wide text-gray-500">Back</div>
-                                <div class="mt-1 text-sm text-gray-800 rendered-card">{{ card.back_md|render_card }}</div>
-                            </div>
-                        </div>
-                    {% endfor %}
-                </div>
-            {% else %}
-                <p class="text-sm text-gray-500">No new cards detected.</p>
-            {% endif %}
-        </section>
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Filter cards">
+            {% for status, label, count in filters %}
+                <button type="button" data-filter="{{ status }}" aria-pressed="{% if forloop.first %}true{% else %}false{% endif %}" class="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 aria-pressed:border-indigo-700 aria-pressed:bg-indigo-700 aria-pressed:text-white">
+                    {{ label }} ({{ count }})
+                </button>
+            {% endfor %}
+        </div>
 
-        <section class="rounded border bg-white p-6 shadow space-y-4">
-            <div class="flex items-center justify-between">
-                <h2 class="text-lg font-semibold text-gray-700">Updates ({{ update_cards|length }})</h2>
-                <p class="text-xs text-gray-500">Choose <span class="font-semibold">Use imported</span> to apply the new content or <span class="font-semibold">Keep existing</span> to skip.</p>
-            </div>
-            {% if update_cards %}
-                <div class="space-y-6">
-                    {% for card in update_cards %}
-                        <section class="rounded border {% if card.errors %}border-red-300{% else %}border-gray-200{% endif %} bg-white">
-                            <div class="border-b border-gray-200 bg-gray-50 px-4 py-3">
-                                <div class="flex flex-wrap items-center justify-between gap-2">
-                                    <div>
-                                        <div class="text-xs uppercase tracking-wide text-gray-500">Deck</div>
-                                        <div class="text-sm text-gray-700">{{ card.target_deck_path }}</div>
-                                        <div class="text-xs text-gray-500">{{ card.source_path }} · Line {{ card.marker_line }}</div>
-                                        {% if card.metadata_changes.deck %}
-                                            <div class="text-xs text-gray-500">Moves from {{ card.metadata_changes.deck.from }}</div>
-                                        {% endif %}
-                                        {% if card.import_id %}
-                                            <div class="text-xs uppercase tracking-wide text-gray-500 mt-1">ID</div>
-                                            <div class="text-sm text-gray-700 font-mono">{{ card.import_id }}</div>
-                                        {% endif %}
-                                    </div>
-                                    <div class="flex items-center gap-3 text-xs text-gray-500">
-                                        <label class="inline-flex items-center gap-1">
-                                            <input type="radio" name="card-{{ card.index }}-decision" value="imported" class="text-indigo-600" checked>
-                                            <span>Use imported</span>
-                                        </label>
-                                        <label class="inline-flex items-center gap-1">
-                                            <input type="radio" name="card-{{ card.index }}-decision" value="skip" class="text-indigo-600">
-                                            <span>Keep existing</span>
-                                        </label>
-                                    </div>
-                                    {% if card.errors %}
-                                        <div class="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 w-full">
-                                            {% for error in card.errors %}
-                                                <p>{{ error }}</p>
-                                            {% endfor %}
-                                        </div>
-                                    {% endif %}
-                                    {% if card.warnings %}
-                                        <div class="rounded border border-yellow-200 bg-yellow-50 px-3 py-2 text-xs text-yellow-700 w-full">
-                                            {% for warning in card.warnings %}
-                                                <p>{{ warning }}</p>
-                                            {% endfor %}
-                                        </div>
-                                    {% endif %}
-                                </div>
-                            </div>
-                            <div class="grid gap-0 md:grid-cols-2">
-                                <div class="border-r border-gray-200 px-4 py-4">
-                                    <div class="text-xs uppercase tracking-wide text-gray-500">Existing</div>
-                                    <div class="mt-2 rounded border border-gray-200 bg-gray-50 p-3">
-                                        <div class="text-xs uppercase tracking-wide text-gray-500">Front</div>
-                                        <div class="mt-1 text-sm text-gray-700 rendered-card">{{ card.existing.front_md|render_card }}</div>
-                                        <div class="mt-3 text-xs uppercase tracking-wide text-gray-500">Back</div>
-                                        <div class="mt-1 text-sm text-gray-700 rendered-card">{{ card.existing.back_md|render_card }}</div>
-                                    </div>
-                                </div>
-                                <div class="px-4 py-4">
-                                    <div class="text-xs uppercase tracking-wide text-gray-500">Imported</div>
-                                    <div class="mt-2 rounded border border-indigo-200 bg-indigo-50 p-3">
-                                        <div class="text-xs uppercase tracking-wide text-indigo-500">Front</div>
-                                        <div class="mt-1 text-sm text-indigo-800 rendered-card">{{ card.front_md|render_card }}</div>
-                                        <div class="mt-3 text-xs uppercase tracking-wide text-indigo-500">Back</div>
-                                        <div class="mt-1 text-sm text-indigo-800 rendered-card">{{ card.back_md|render_card }}</div>
-                                    </div>
-                                </div>
-                            </div>
-                            {% if card.diff %}
-                                <div class="border-t border-gray-200 px-4 py-3 bg-slate-50">
-                                    <div class="text-xs uppercase tracking-wide text-gray-500 mb-2">Changes</div>
-                                    <div class="grid gap-3 md:grid-cols-2">
-                                        <div class="rounded border bg-white shadow-inner">
-                                            <div class="border-b bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600">Front diff</div>
-                                            <div class="max-h-64 overflow-auto p-3">
-                                                <table class="w-full text-[11px] font-mono text-slate-700">
-                                                    <tbody>
-                                                    {% for row in card.diff.front %}
-                                                        <tr class="{% if row.op == '+' %}bg-green-50{% elif row.op == '-' %}bg-red-50{% endif %}">
-                                                            <td class="w-10 pr-2 text-right align-top text-slate-400">{{ row.before }}</td>
-                                                            <td class="w-10 pr-2 text-right align-top text-slate-400">{{ row.after }}</td>
-                                                            <td class="w-3 pr-2 align-top text-slate-500">{{ row.op }}</td>
-                                                            <td class="align-top whitespace-pre-wrap">{{ row.html|safe }}</td>
-                                                        </tr>
-                                                    {% endfor %}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        </div>
-                                        <div class="rounded border bg-white shadow-inner">
-                                            <div class="border-b bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600">Back diff</div>
-                                            <div class="max-h-64 overflow-auto p-3">
-                                                <table class="w-full text-[11px] font-mono text-slate-700">
-                                                    <tbody>
-                                                    {% for row in card.diff.back %}
-                                                        <tr class="{% if row.op == '+' %}bg-green-50{% elif row.op == '-' %}bg-red-50{% endif %}">
-                                                            <td class="w-10 pr-2 text-right align-top text-slate-400">{{ row.before }}</td>
-                                                            <td class="w-10 pr-2 text-right align-top text-slate-400">{{ row.after }}</td>
-                                                            <td class="w-3 pr-2 align-top text-slate-500">{{ row.op }}</td>
-                                                            <td class="align-top whitespace-pre-wrap">{{ row.html|safe }}</td>
-                                                        </tr>
-                                                    {% endfor %}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            {% endif %}
-                        </section>
-                    {% endfor %}
-                </div>
-            {% else %}
-                <p class="text-sm text-gray-500">No existing cards will be updated.</p>
-            {% endif %}
-        </section>
+        <div class="space-y-3" aria-label="Cards in this import">
+            {% for card, status, label in rows %}
+                {% include 'imports/_preview_card.html' %}
+            {% empty %}
+                <p class="rounded border bg-white p-4 text-sm text-slate-600">No cards found in this import.</p>
+            {% endfor %}
+            <p data-filter-empty hidden class="rounded border bg-white p-4 text-sm text-slate-600">No cards match this filter.</p>
+        </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="text-xs text-gray-500">Media copied: {{ summary.media_copied|default:0 }}</div>
-            <div class="flex flex-wrap gap-3">
-                <button type="submit" name="action" value="cancel" class="rounded border border-gray-300 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">Cancel</button>
-                <button type="submit" name="action" value="apply" class="rounded px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 {% if has_errors %}bg-gray-400 cursor-not-allowed{% else %}bg-indigo-600{% endif %}" {% if has_errors %}disabled{% endif %}>Apply Changes</button>
+        <div class="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 rounded border bg-white p-3 shadow-sm">
+            <p data-selected-count aria-live="polite" class="text-sm text-slate-600">{{ selected_count }} selected across all filters</p>
+            <div class="flex flex-wrap gap-2">
+                <button type="submit" name="action" value="cancel" class="rounded border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">Cancel</button>
+                <button type="submit" name="action" value="apply" {% if not selected_count %}disabled{% endif %} class="rounded bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">Apply selected</button>
             </div>
         </div>
     </form>
 </div>
+<script>
+    (() => {
+        const form = document.getElementById('markdown-preview');
+        const filters = form.querySelectorAll('[data-filter]');
+        const cards = form.querySelectorAll('[data-card-status]');
+        const empty = form.querySelector('[data-filter-empty]');
+        const selectionCount = form.querySelector('[data-selected-count]');
+        const apply = form.querySelector('[value="apply"]');
+
+        for (const filter of filters) {
+            filter.addEventListener('click', () => {
+                for (const button of filters) {
+                    button.setAttribute('aria-pressed', String(button === filter));
+                }
+                let visible = 0;
+                for (const card of cards) {
+                    card.hidden = filter.dataset.filter !== 'all' && card.dataset.cardStatus !== filter.dataset.filter;
+                    if (!card.hidden) visible += 1;
+                }
+                empty.hidden = visible > 0 || cards.length === 0;
+            });
+        }
+
+        const updateSelection = () => {
+            const count = form.querySelectorAll('input[name="selected"]:checked').length;
+            selectionCount.textContent = `${count} selected across all filters`;
+            apply.disabled = count === 0;
+        };
+        form.addEventListener('change', updateSelection);
+        form.addEventListener('formdata', ({ formData }) => {
+            const indices = formData.getAll('selected');
+            if (indices.length > 1) formData.set('selected', indices.join(','));
+        });
+        updateSelection();
+    })();
+</script>
 {% endblock %}

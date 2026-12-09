@@ -1,0 +1,80 @@
+{% load card_rendering %}
+<article data-card-status="{{ status }}" class="rounded border {% if status == 'invalid' %}border-red-300{% else %}border-slate-200{% endif %} bg-white p-4 space-y-3">
+    <header class="flex flex-wrap items-start justify-between gap-2">
+        <div>
+            <p class="font-medium text-slate-800">{{ card.source_path }} <span class="text-sm font-normal text-slate-500">· Line {{ card.marker_line }}{% if card.marker_kind == 'reverse' %} · Reverse{% endif %}</span></p>
+            <p class="text-xs text-slate-500">{{ card.target_deck_path }}{% if card.import_id %} · ID {{ card.import_id }}{% endif %}</p>
+            {% if card.metadata_changes.deck %}
+                <p class="text-xs text-slate-500">Moves from {{ card.metadata_changes.deck.from }}</p>
+            {% endif %}
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-sm">
+            <span class="rounded px-2 py-1 text-xs font-medium {% if status == 'invalid' %}bg-red-50 text-red-700{% else %}bg-slate-100 text-slate-700{% endif %}">{{ label }}</span>
+            {% if status == 'new' or status == 'updated' %}
+                <label class="inline-flex cursor-pointer items-center gap-1.5 text-slate-700">
+                    <input type="checkbox" name="selected" value="{{ card.index }}" checked class="rounded border-slate-300 text-indigo-600">
+                    Include<span class="sr-only"> card at {{ card.source_path }}, line {{ card.marker_line }}{% if card.marker_kind == 'reverse' %}, reverse side{% endif %}</span>
+                </label>
+            {% endif %}
+        </div>
+    </header>
+
+    {% if card.errors %}
+        <ul class="rounded bg-red-50 px-3 py-2 text-sm text-red-800">
+            {% for error in card.errors %}<li>{{ error }}</li>{% endfor %}
+        </ul>
+    {% endif %}
+    {% if card.warnings and status != 'unchanged' %}
+        <ul class="rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            {% for warning in card.warnings %}<li>{{ warning }}</li>{% endfor %}
+        </ul>
+    {% endif %}
+
+    <div class="grid gap-3 md:grid-cols-2">
+        <div class="min-w-0 rounded bg-slate-50 p-3">
+            <h2 class="text-xs font-medium uppercase text-slate-500">Front</h2>
+            <div class="rendered-card mt-1 overflow-x-auto break-words text-sm">{{ card.front_md|render_card }}</div>
+        </div>
+        <div class="min-w-0 rounded bg-slate-50 p-3">
+            <h2 class="text-xs font-medium uppercase text-slate-500">Back</h2>
+            <div class="rendered-card mt-1 overflow-x-auto break-words text-sm">{{ card.back_md|render_card }}</div>
+        </div>
+    </div>
+
+    {% if card.existing and card.has_changes %}
+        <details class="rounded border border-slate-200 p-3 text-sm">
+            <summary class="cursor-pointer font-medium text-slate-700">Compare with existing card</summary>
+            <div class="mt-3 grid gap-3 md:grid-cols-2">
+                <div class="min-w-0">
+                    <h2 class="text-xs font-medium uppercase text-slate-500">Existing front</h2>
+                    <div class="rendered-card mt-1 overflow-x-auto break-words">{{ card.existing.front_md|render_card }}</div>
+                </div>
+                <div class="min-w-0">
+                    <h2 class="text-xs font-medium uppercase text-slate-500">Existing back</h2>
+                    <div class="rendered-card mt-1 overflow-x-auto break-words">{{ card.existing.back_md|render_card }}</div>
+                </div>
+            </div>
+            {% if card.diff %}
+                <div class="mt-3 grid gap-3 md:grid-cols-2">
+                    {% for side, lines in card.diff.items %}
+                        <div class="min-w-0 rounded border">
+                            <h2 class="border-b bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600">{{ side|title }} changes</h2>
+                            <div class="max-h-64 overflow-auto p-2">
+                                <table class="w-full text-xs font-mono"><tbody>
+                                    {% for line in lines %}
+                                        <tr class="{% if line.op == '+' %}bg-green-50{% elif line.op == '-' %}bg-red-50{% endif %}">
+                                            <td class="w-8 pr-2 text-right align-top text-slate-500">{{ line.before }}</td>
+                                            <td class="w-8 pr-2 text-right align-top text-slate-500">{{ line.after }}</td>
+                                            <td class="w-5 pr-2 align-top text-slate-500">{{ line.op }}</td>
+                                            <td class="whitespace-pre-wrap break-words align-top">{{ line.html|safe }}</td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody></table>
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        </details>
+    {% endif %}
+</article>

@@ -138,9 +138,10 @@ export default class CorvusSyncPlugin extends Plugin {
       const result = await client.applyPreview(preview.session_id, source.sourceHash, decisions);
       const writeCount = await writeBackImportIds(this.app, source.file, preview, result);
 
+      const invalid = result.summary.invalid ? ` (${result.summary.invalid} invalid)` : "";
       new Notice(
         `Corvus sync finished. Created ${result.summary.created}, updated ${result.summary.updated}, ` +
-          `skipped ${result.summary.skipped}, wrote ${writeCount} ID line(s).`,
+          `skipped ${result.summary.skipped}${invalid}, wrote ${writeCount} ID line(s).`,
       );
     } catch (error) {
       if (client && previewSessionId) {

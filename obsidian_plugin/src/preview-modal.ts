@@ -3,8 +3,26 @@ import { ButtonComponent, MarkdownRenderChild, MarkdownRenderer, Modal } from "o
 import { markdownCodeMask, markdownImageDestinations } from "./markdown-syntax";
 import type { ApplyDecision, PreviewCard, PreviewSession } from "./types";
 
+const FILTERS = {
+  all: "All",
+  new: "New",
+  updated: "Updated",
+  invalid: "Invalid",
+  unchanged: "Unchanged",
+} as const;
+
+type CardStatus = Exclude<keyof typeof FILTERS, "all">;
+
+function cardStatus(card: PreviewCard): CardStatus {
+  if (card.errors.length > 0) return "invalid";
+  if (card.unchanged) return "unchanged";
+  return card.existing ? "updated" : "new";
+}
+
 export class SyncPreviewModal extends Modal {
   private readonly selections = new Map<number, boolean>();
+  private readonly canApplyNoteType: boolean;
+  private applyButton?: ButtonComponent;
 
   private resolved = false;
 
@@ -16,8 +34,10 @@ export class SyncPreviewModal extends Modal {
     super(app);
     this.modalEl.addClass("corvus-preview-modal");
     for (const card of preview.cards) {
-      this.selections.set(card.index, !card.unchanged && card.errors.length === 0);
+      const status = cardStatus(card);
+      if (status === "new" || status === "updated") this.selections.set(card.index, true);
     }
+    this.canApplyNoteType = Boolean(preview.note_type_change && preview.cards.some((card) => card.existing && !card.errors.length));
   }
 
   async openAndWait(): Promise<ApplyDecision[] | null> {
@@ -39,37 +59,46 @@ export class SyncPreviewModal extends Modal {
     if (this.preview.note_type_change) {
       summaryEl.createEl("div", { text: `Note type will change to ${this.preview.note_type_change.replace(/-/g, " ")}.` });
     }
-    summaryEl.createEl("div", {
-      text:
-        `Create ${this.preview.summary.creates ?? 0}, ` +
-        `update ${this.preview.summary.updates ?? 0}, ` +
-        `unchanged ${this.preview.summary.unchanged ?? 0}, ` +
-        `media ${this.preview.summary.media_copied ?? 0}`,
-    });
 
     if (this.preview.planned_decks.length > 0) {
       const decksEl = contentEl.createDiv({ cls: "corvus-preview-decks" });
-      decksEl.createEl("strong", { text: "Decks to create" });
+      decksEl.createEl("strong", { text: "Decks needed by this preview" });
       const list = decksEl.createEl("ul");
       for (const deck of this.preview.planned_decks) {
         list.createEl("li", { text: deck });
       }
     }
 
+    const toolbar = contentEl.createDiv({ cls: "corvus-preview-filters", attr: { role: "group", "aria-label": "Filter cards" } });
     const cardsContainer = contentEl.createDiv();
-    for (const card of this.preview.cards) {
-      cardsContainer.appendChild(this.renderCard(card));
+    const rows = this.preview.cards.map((card) => ({ status: cardStatus(card), element: this.renderCard(card) }));
+    for (const row of rows) cardsContainer.appendChild(row.element);
+    const empty = cardsContainer.createEl("p", { text: "No cards match this filter." });
+    empty.hidden = rows.length > 0;
+    const buttons = Object.entries(FILTERS).map(([status, label]) => {
+      const count = status === "all" ? rows.length : rows.filter((row) => row.status === status).length;
+      const button = toolbar.createEl("button", {
+        text: `${label} (${count})`, attr: { type: "button", "aria-pressed": String(status === "all") },
+      });
+      button.addEventListener("click", () => {
+        for (const other of buttons) other.setAttribute("aria-pressed", String(other === button));
+        for (const row of rows) row.element.hidden = status !== "all" && status !== row.status;
+        empty.hidden = count > 0;
+      });
+      return button;
+    });
+
+    const invalidCount = rows.filter((row) => row.status === "invalid").length;
+    if (invalidCount > 0) {
+      summaryEl.createEl("p", { text: `${invalidCount} invalid ${invalidCount === 1 ? "card" : "cards"} will be skipped. Fix the source and sync again to add those cards.` });
     }
 
-    const hasBlockingErrors = this.preview.cards.some((card) => card.errors.length > 0);
     const actionsEl = contentEl.createDiv({ cls: "corvus-preview-actions" });
     new ButtonComponent(actionsEl)
       .setButtonText("Cancel")
       .onClick(() => this.finish(null));
-    new ButtonComponent(actionsEl)
+    this.applyButton = new ButtonComponent(actionsEl)
       .setCta()
-      .setButtonText("Apply Selected")
-      .setDisabled(hasBlockingErrors)
       .onClick(() => {
         const decisions: ApplyDecision[] = this.preview.cards.map((card) => ({
           index: card.index,
@@ -77,6 +106,13 @@ export class SyncPreviewModal extends Modal {
         }));
         this.finish(decisions);
       });
+    this.updateApplyButton();
+  }
+
+  private updateApplyButton(): void {
+    const count = [...this.selections.values()].filter(Boolean).length;
+    const label = count === 0 && this.canApplyNoteType ? "Apply Note Type" : `Apply Selected (${count})`;
+    this.applyButton?.setButtonText(label).setDisabled(count === 0 && !this.canApplyNoteType);
   }
 
   onClose(): void {
@@ -102,6 +138,7 @@ export class SyncPreviewModal extends Modal {
   }
 
   private renderCard(card: PreviewCard): HTMLElement {
+    const status = cardStatus(card);
     const cardEl = document.createElement("div");
     cardEl.addClass("corvus-preview-card");
     if (card.errors.length > 0) {
@@ -124,9 +161,9 @@ export class SyncPreviewModal extends Modal {
     const rightEl = headerEl.createDiv({ cls: "corvus-preview-badges" });
     rightEl.createSpan({
       cls: "corvus-preview-badge",
-      text: this.actionLabel(card),
+      text: FILTERS[status],
     });
-    if (card.will_write_back_id) {
+    if (card.will_write_back_id && this.selections.has(card.index)) {
       rightEl.createSpan({
         cls: "corvus-preview-badge",
         text: "Writes ID to note",
@@ -139,20 +176,23 @@ export class SyncPreviewModal extends Modal {
       });
     }
 
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.checked = this.selections.get(card.index) ?? false;
-    checkbox.disabled = card.errors.length > 0;
-    checkbox.addEventListener("change", () => {
-      this.selections.set(card.index, checkbox.checked);
-    });
-    headerEl.prepend(checkbox);
+    if (this.selections.has(card.index)) {
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = this.selections.get(card.index) ?? false;
+      checkbox.setAttribute("aria-label", `Include ${card.marker_kind === "reverse" ? "reverse card" : "card"} at line ${card.marker_line}`);
+      checkbox.addEventListener("change", () => {
+        this.selections.set(card.index, checkbox.checked);
+        this.updateApplyButton();
+      });
+      headerEl.prepend(checkbox);
+    }
 
     this.renderMetadataChanges(cardEl, card);
     this.renderCardFace(cardEl, "Front", card.front_md || "(empty front)", "corvus-preview-card-front");
     this.renderCardFace(cardEl, "Back", card.back_md || "(empty back)", "corvus-preview-card-back");
 
-    if (card.warnings.length > 0) {
+    if (status !== "unchanged" && card.warnings.length > 0) {
       const warningsEl = cardEl.createDiv({ cls: "corvus-preview-errors" });
       warningsEl.createEl("strong", { text: "Warnings" });
       const list = warningsEl.createEl("ul");
@@ -234,18 +274,5 @@ export class SyncPreviewModal extends Modal {
       }
     }
     void MarkdownRenderer.render(this.app, withServerMedia, bodyEl, "", renderChild);
-  }
-
-  private actionLabel(card: PreviewCard): string {
-    if (card.errors.length > 0) {
-      return "Invalid";
-    }
-    if (card.unchanged) {
-      return "Unchanged";
-    }
-    if (card.existing) {
-      return "Update";
-    }
-    return "Create";
   }
 }

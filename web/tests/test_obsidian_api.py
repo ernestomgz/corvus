@@ -263,6 +263,47 @@ def test_obsidian_missing_answer_blocks_apply_and_audit_reports_location(api_cli
     assert not Card.objects.filter(user=root.user).exists()
 
 
+def test_obsidian_apply_saves_only_explicitly_selected_valid_cards(api_client, deck_factory):
+    root = deck_factory(name='STEM')
+    api_client.force_login(root.user)
+    payload = _preview_payload(
+        source_path='Notes/Circuit.md', root_deck_path='STEM', source_hash='mixed',
+        content='Selected #card\nAnswer\n\nUnselected #card\nAnswer\n\nIncomplete #card',
+    )
+    preview = api_client.post('/api/v1/obsidian/preview', data=payload).json()
+    selected, unselected, invalid = preview['cards']
+    assert preview['summary']['creates'] == 2
+    assert preview['summary']['invalid'] == 1
+    assert not invalid['will_write_back_id']
+    url = f"/api/v1/obsidian/preview/{preview['session_id']}/apply"
+
+    def apply(*decisions):
+        return api_client.post(url, data=json.dumps({
+            'source_hash': 'mixed', 'decisions': decisions, 'selected_only': True,
+        }), content_type='application/json')
+
+    assert apply().status_code == 400
+    assert apply({'index': selected['index'], 'action': 'skip'}).status_code == 400
+    assert apply({'index': False, 'action': 'apply'}).status_code == 400
+    assert apply({'index': 99, 'action': 'skip'}).status_code == 400
+    assert apply({'index': invalid['index'], 'action': 'apply'}, {'index': selected['index'], 'action': 'apply'}).status_code == 400
+    assert not Card.objects.filter(user=root.user).exists()
+
+    result = apply({'index': selected['index'], 'action': 'apply'})
+    assert result.status_code == 200
+    result = result.json()
+    assert result['summary']['created'] == 1
+    assert result['summary']['skipped'] == 2
+    assert result['summary']['invalid'] == 1
+    assert [(card['index'], card['status'], card['import_id']) for card in result['cards']] == [
+        (selected['index'], 'created', selected['import_id']),
+        (unselected['index'], 'skipped', None),
+        (invalid['index'], 'invalid', None),
+    ]
+    assert Card.objects.get(user=root.user).front_md == 'Selected'
+    assert apply({'index': unselected['index'], 'action': 'apply'}).status_code == 409
+
+
 def test_obsidian_preview_apply_creates_cards_and_nested_decks(api_client, user_factory, deck_factory):
     user = user_factory()
     root = deck_factory(user=user, name='STEM', parent=None)

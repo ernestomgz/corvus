@@ -30,7 +30,7 @@ The marker can also be inline:
 Paris
 ```
 
-Each side needs content. A heading used as the question, a formula, an image, or a code block can supply a side. The preview shows **Missing question** or **Missing answer** with the note and marker line. Fix those errors in the source before applying.
+Each side needs content. A heading used as the question, a formula, an image, or a code block can supply a side. The preview shows **Missing question** or **Missing answer** with the note and marker line. You can apply the selected valid cards, then fix and import the skipped cards separately.
 
 Leave a blank line before the next short card's standalone question. A question on the same line as its marker already marks the beginning of a new card.
 
@@ -228,6 +228,8 @@ Each Markdown file gets its own deck, including the `.md` extension. Folders gro
 Folder names ending in `.md` use `%2E` in place of the dot before `md`, and literal `%` in folder names becomes `%25`. The note and attachment paths used for media and study presets keep their original names.
 
 ## From upload to review
+
+Markdown uploads open a preview by default. Filter by **New**, **Updated**, **Invalid**, or **Unchanged**. **Apply selected** saves the checked new and updated cards across all filters. Invalid and unchanged cards are skipped automatically. To import a valid upload immediately, clear the preview checkbox before uploading.
 
 1. The upload view in `web/import_md/views.py` accepts a Markdown file or ZIP. Obsidian sends the note and its attachments through the API in `web/api/views.py`.
 2. `web/import_md/services.py` opens the archive, reads the Markdown, builds the front and back around each marker, and resolves attachment paths. The preview records cards and validation errors. Vault Sync Check uses the same parser in read-only mode.

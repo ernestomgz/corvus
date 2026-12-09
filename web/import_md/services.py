@@ -728,6 +728,14 @@ def _build_uploaded_archive_from_note(
     return SimpleUploadedFile(filename, buffer.read(), content_type='application/zip')
 
 
+def markdown_card_status(card: dict) -> str:
+    if card.get('errors'):
+        return 'invalid'
+    if card.get('unchanged'):
+        return 'unchanged'
+    return 'updated' if card.get('existing') else 'new'
+
+
 def _build_markdown_payload(*, user, deck: Deck | None, uploaded_file, audit: bool = False) -> dict:
     resolver = _build_marker_resolver(user)
     parsed_cards, parse_summary = _collect_markdown_cards(
@@ -796,17 +804,10 @@ def _build_markdown_payload(*, user, deck: Deck | None, uploaded_file, audit: bo
     }
 
     session_cards: list[dict] = []
-    create_count = 0
-    update_count = 0
-    unchanged_count = 0
-    diff_count = 0
-    has_invalid_cards = False
     for index, parsed in enumerate(parsed_cards):
         target_deck_path = '/'.join([deck.full_path(), *parsed.deck_path] if deck else parsed.deck_path)
         card_errors = list(parsed.errors)
         card_warnings = []
-        if card_errors:
-            has_invalid_cards = True
         external = None
         # id:: is the legacy identity path. Marker id: wins when both are present.
         if parsed.source_anchor and not parsed.had_explicit_import_id:
@@ -866,16 +867,10 @@ def _build_markdown_payload(*, user, deck: Deck | None, uploaded_file, audit: bo
                 or existing_card.media != parsed.media
                 or bool(metadata_changes)
             )
-            if has_changes:
-                update_count += 1
-                diff_count += 1
-            else:
-                unchanged_count += 1
         else:
             existing_payload = None
             metadata_changes = {}
             has_changes = True
-            create_count += 1
 
         diff_payload = None
         if existing_payload and has_changes and not audit:
@@ -912,16 +907,18 @@ def _build_markdown_payload(*, user, deck: Deck | None, uploaded_file, audit: bo
             }
         )
 
+    counts = Counter(markdown_card_status(card) for card in session_cards)
     return {
         'root_deck_id': deck.id if deck else None,
         'cards': session_cards,
         'summary': {
-            'creates': create_count,
-            'updates': update_count,
-            'unchanged': unchanged_count,
-            'conflicts': diff_count,
+            'creates': counts['new'],
+            'updates': counts['updated'],
+            'invalid': counts['invalid'],
+            'unchanged': counts['unchanged'],
+            'conflicts': counts['updated'],
             'media_copied': parse_summary.get('media_copied', 0),
-            'has_errors': has_invalid_cards,
+            'has_errors': bool(counts['invalid']),
         },
     }
 
@@ -1026,6 +1023,8 @@ def prepare_markdown_note_session(
     planned_decks: list[str] = []
     seen_paths: set[tuple[str, ...]] = set()
     for card in payload.get('cards', []):
+        if markdown_card_status(card) in {'invalid', 'unchanged'}:
+            continue
         deck_parts = tuple(card['deck_path'])
         if deck_parts in seen_paths:
             continue
@@ -1049,21 +1048,36 @@ def prepare_markdown_note_session(
     return session
 
 
-def apply_markdown_session(session: ImportSession, *, decisions: Dict[int, str] | None = None) -> Import:
-    if session.status != 'ready':
+@transaction.atomic
+def apply_markdown_session(
+    session: ImportSession, *, decisions: Dict[int, str] | None = None, selected_indices: set[int] | None = None,
+) -> Import:
+    locked_session = ImportSession.objects.select_for_update().get(pk=session.pk)
+    if locked_session.status != 'ready':
         raise MarkdownImportError('Import session is not ready to apply.')
 
-    payload = dict(session.payload or {})
+    payload = dict(locked_session.payload or {})
     cards_payload = list(payload.get('cards', []))
     if not cards_payload:
         raise MarkdownImportError('Import session payload is empty.')
 
+    cards_by_index = {card['index']: card for card in cards_payload}
     invalid_cards = [card for card in cards_payload if card.get('errors')]
-    if invalid_cards:
-        card = invalid_cards[0]
+    if selected_indices is not None and not selected_indices <= cards_by_index.keys():
+        raise MarkdownImportError('The selection contains a card outside this preview.')
+    blocking_errors = [card for card in invalid_cards if selected_indices is None or card['index'] in selected_indices]
+    if blocking_errors or len(invalid_cards) == len(cards_payload):
+        card = (blocking_errors or invalid_cards)[0]
         raise MarkdownImportError(
             f"Resolve the card errors before applying this import. {card['source_path']} line {card['marker_line']}: {card['errors'][0]}"
         )
+
+    eligible_indices = {index for index, card in cards_by_index.items() if markdown_card_status(card) in {'new', 'updated'}}
+    if selected_indices is None:
+        decisions = decisions or {}
+        apply_indices = {index for index in eligible_indices if decisions.get(index) not in {'existing', 'skip'}}
+    else:
+        apply_indices = eligible_indices & selected_indices
 
     root_deck_id = payload.get('root_deck_id')
     root_deck = None
@@ -1073,11 +1087,28 @@ def apply_markdown_session(session: ImportSession, *, decisions: Dict[int, str] 
         except Deck.DoesNotExist as exc:
             raise MarkdownImportError('Root deck no longer exists.') from exc
 
-    decisions = decisions or {}
+    obsidian = payload.get('obsidian')
+    has_note_cards = bool(obsidian and root_deck and Card.objects.filter(
+        user=session.user, source_path=obsidian['source_path'], deck_id__in=root_deck.descendant_ids(),
+    ).exists())
+    if selected_indices is not None and not apply_indices:
+        if not (has_note_cards and obsidian.get('note_type_change')):
+            raise MarkdownImportError('Select at least one new or updated card to apply.')
+
+    expected_cards_by_id = {
+        card['import_id']: (card.get('existing') or {}).get('card_id')
+        for index, card in cards_by_index.items() if index in apply_indices and card.get('import_id')
+    }
+    for import_id, card_id in Card.objects.filter(import_id__in=expected_cards_by_id).values_list('import_id', 'pk'):
+        if str(card_id) != expected_cards_by_id[import_id]:
+            raise MarkdownImportError('A card ID in this preview is already in use. Preview the source again to refresh the selection.')
+
     summary = {
         'created': 0,
         'updated': 0,
         'skipped': 0,
+        'invalid': 0,
+        'unchanged': 0,
         'media_copied': payload.get('summary', {}).get('media_copied', 0),
         'decks_created': 0,
     }
@@ -1111,30 +1142,23 @@ def apply_markdown_session(session: ImportSession, *, decisions: Dict[int, str] 
     with transaction.atomic():
         for card_data in cards_payload:
             index = card_data.get('index')
-            decision = decisions.get(index, 'imported')
-            if card_data.get('unchanged'):
+            skip_status = None
+            if card_data.get('errors'):
+                skip_status = 'invalid'
+            elif card_data.get('unchanged'):
+                skip_status = 'unchanged'
+            elif index not in apply_indices:
+                skip_status = 'skipped'
+            if skip_status:
                 summary['skipped'] += 1
+                if skip_status != 'skipped':
+                    summary[skip_status] += 1
                 applied_cards.append(
                     {
                         'index': index,
-                        'status': 'unchanged',
-                        'import_id': card_data.get('import_id'),
+                        'status': skip_status,
+                        'import_id': (card_data.get('existing') or {}).get('import_id') if skip_status != 'invalid' else None,
                         'card_id': (card_data.get('existing') or {}).get('card_id'),
-                        'marker_line': card_data.get('marker_line'),
-                        'marker_kind': card_data.get('marker_kind'),
-                        'source_path': card_data.get('source_path'),
-                    }
-                )
-                continue
-            if decision in {'existing', 'skip'}:
-                existing = card_data.get('existing') or {}
-                summary['skipped'] += 1
-                applied_cards.append(
-                    {
-                        'index': index,
-                        'status': 'skipped',
-                        'import_id': existing.get('import_id'),
-                        'card_id': existing.get('card_id'),
                         'marker_line': card_data.get('marker_line'),
                         'marker_kind': card_data.get('marker_kind'),
                         'source_path': card_data.get('source_path'),
@@ -1312,10 +1336,7 @@ def apply_markdown_session(session: ImportSession, *, decisions: Dict[int, str] 
                 }
             )
 
-        obsidian = payload.get('obsidian')
-        if obsidian and root_deck and Card.objects.filter(
-            user=session.user, source_path=obsidian['source_path'], deck_id__in=root_deck.descendant_ids(),
-        ).exists():
+        if obsidian and root_deck and (has_note_cards or summary['created'] or summary['updated']):
             save_note_type(
                 session.user, root_deck, obsidian['source_path'], obsidian.get('note_type', NoteSource.QUESTIONS),
                 obsidian.get('type_priority', NoteSource.DEFAULT),
@@ -1324,7 +1345,7 @@ def apply_markdown_session(session: ImportSession, *, decisions: Dict[int, str] 
         import_record = Import.objects.create(
             user=session.user,
             kind='markdown',
-            status='ok',
+            status='partial' if summary['invalid'] else 'ok',
             summary=summary,
             created_at=timezone.now(),
         )
@@ -1339,10 +1360,10 @@ def apply_markdown_session(session: ImportSession, *, decisions: Dict[int, str] 
 
 
 def cancel_markdown_session(session: ImportSession) -> None:
-    if session.status != 'ready':
-        return
-    session.status = 'cancelled'
-    session.save(update_fields=['status', 'updated_at'])
+    if ImportSession.objects.filter(pk=session.pk, status='ready').update(status='cancelled', updated_at=timezone.now()):
+        session.status = 'cancelled'
+    else:
+        session.refresh_from_db(fields=['status'])
 
 
 @transaction.atomic

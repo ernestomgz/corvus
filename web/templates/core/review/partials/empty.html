@@ -1,7 +1,13 @@
 <div class="space-y-6 text-center">
     <div class="rounded border border-dashed bg-gray-50 p-8 text-gray-700 space-y-2">
-        <p class="text-lg font-semibold">Congratulations, there are no more cards to study.</p>
-        <p class="text-sm text-gray-500">You're fully caught up for this scope.</p>
+        {% if summary.daily_limit_reached %}
+            <p class="text-lg font-semibold">Daily study limit reached</p>
+            <p class="text-sm text-gray-500">Daily limits reset at the start of the next study day.</p>
+        {% else %}
+            <p class="text-lg font-semibold">You're caught up</p>
+        {% endif %}
+        {% if study_notice %}<p role="status" class="text-sm text-amber-800">{{ study_notice }}</p>{% endif %}
+        {% if summary.can_pull_ahead %}
         <div class="flex flex-col items-center gap-2">
             <button
                 hx-get="{% url 'review:next' %}{% if deck %}?deck_id={{ deck.id }}{% elif study_set %}?study_set_id={{ study_set.id }}{% if scope.note_type %}&amp;note_type={{ scope.note_type|urlencode }}{% endif %}{% elif scope and scope.tag_value %}?tag={{ scope.tag_value|urlencode }}{% else %}?{% endif %}{% if deck or study_set or scope and scope.tag_value %}&{% endif %}pull_ahead=1"
@@ -13,6 +19,7 @@
             </button>
             <p class="text-[11px] text-gray-500">We'll prioritise the cards closest to coming due.</p>
         </div>
+        {% endif %}
     </div>
     {% if can_undo %}
         <form method="post" action="{% url 'review:undo' %}" hx-post="{% url 'review:undo' %}" hx-target="#review-panel" hx-swap="innerHTML" class="mx-auto flex max-w-xs">
@@ -24,6 +31,8 @@
                 <input type="hidden" name="study_set_id" value="{{ study_set.id }}">
                 {% include 'core/review/partials/note_type_input.html' %}
             {% endif %}
+            {% if scope.tag_value %}<input type="hidden" name="tag" value="{{ scope.tag_value }}">{% endif %}
+            {% if pull_ahead %}<input type="hidden" name="pull_ahead" value="1">{% endif %}
             <button type="submit" class="w-full rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">Undo Last Review</button>
         </form>
     {% endif %}

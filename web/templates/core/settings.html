@@ -38,6 +38,7 @@
                 <div>
                     {{ form.new_card_daily_limit.label_tag }}
                     {{ form.new_card_daily_limit }}
+                    <p class="mt-1 text-xs text-gray-500">New cards across all decks each study day.</p>
                     {% for error in form.new_card_daily_limit.errors %}<p class="text-xs text-red-600">{{ error }}</p>{% endfor %}
                 </div>
                 <div>

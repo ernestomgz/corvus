@@ -5,6 +5,7 @@ from datetime import timedelta
 from typing import Any, Dict, List, Optional
 
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.db.models.functions import ExtractYear
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
@@ -21,6 +22,7 @@ from ..services.review import (
 )
 from ..services.study_sets import fetch_study_sets_with_summaries
 from ..services.note_sources import normalise_note_type
+from ..services.study_limits import StudyDay, StudyLimitReached, lock_user_study
 
 REVIEW_HISTORY_SESSION_KEY = 'review_history'
 REVIEW_HISTORY_SCOPE_KEY = 'review_history_scope'
@@ -231,11 +233,12 @@ def review_study(request: HttpRequest) -> HttpResponse:
 
 
 @login_required
-def review_next(request: HttpRequest) -> HttpResponse:
+def review_next(request: HttpRequest, *, study_notice='') -> HttpResponse:
     deck, study_set, scope, pull_ahead = _resolve_scope(request)
     _ensure_history_scope(request, scope)
-    card = get_next_card(request.user, deck=deck, scope=scope, allow_ahead=pull_ahead)
-    summary = get_today_summary(request.user, deck=deck, scope=scope)
+    study_day = StudyDay(request.user)
+    card = get_next_card(request.user, deck=deck, scope=scope, allow_ahead=pull_ahead, study_day=study_day)
+    summary = get_today_summary(request.user, deck=deck, scope=scope, study_day=study_day)
     can_undo = _has_history_for_scope(request, scope)
     if not card:
         return render(
@@ -248,11 +251,11 @@ def review_next(request: HttpRequest) -> HttpResponse:
                 'scope': scope,
                 'pull_ahead': pull_ahead,
                 'can_undo': can_undo,
+                'study_notice': study_notice,
             },
         )
     ensure_state(card)
-    now = timezone.now()
-    rating_previews = build_rating_previews(card, now=now)
+    rating_previews = build_rating_previews(card, now=study_day.now)
     return render(
         request,
         'core/review/partials/front.html',
@@ -265,6 +268,7 @@ def review_next(request: HttpRequest) -> HttpResponse:
             'summary': summary,
             'rating_previews': rating_previews,
             'can_undo': can_undo,
+            'study_notice': study_notice,
         },
     )
 
@@ -299,18 +303,21 @@ def review_reveal(request: HttpRequest) -> HttpResponse:
 
 
 @login_required
+@transaction.atomic
 def review_grade(request: HttpRequest) -> HttpResponse:
     card_id = request.POST.get('card_id')
     rating = request.POST.get('rating')
     if card_id is None or rating is None:
         raise Http404('Missing card or rating')
-    deck, study_set, scope, pull_ahead = _resolve_scope(request)
+    _, study_set, scope, _ = _resolve_scope(request)
     _ensure_history_scope(request, scope)
-    now = timezone.now()
     try:
         rating_value = int(rating)
     except (TypeError, ValueError):
         raise Http404('Invalid rating')
+    if rating_value not in range(4):
+        raise Http404('Invalid rating')
+    lock_user_study(request.user)
     card = get_object_or_404(
         Card.objects.select_related('deck', 'scheduling_state'),
         id=card_id,
@@ -319,7 +326,10 @@ def review_grade(request: HttpRequest) -> HttpResponse:
     state_before = ensure_state(card)
     state_snapshot = _serialize_state(state_before)
     tags_before = list(card.tags)
-    _, review_record = grade_card_for_user(user=request.user, card_id=card_id, rating=rating_value, now=now)
+    try:
+        _, review_record = grade_card_for_user(user=request.user, card_id=card_id, rating=rating_value)
+    except StudyLimitReached as exc:
+        return review_next(request, study_notice=str(exc))
     scope_key = scope.history_key() if scope else 'all'
     _push_review_history_entry(
         request,
@@ -334,44 +344,15 @@ def review_grade(request: HttpRequest) -> HttpResponse:
             'study_set_id': study_set.id if study_set else None,
         },
     )
-    next_card = get_next_card(request.user, deck=deck, scope=scope, allow_ahead=pull_ahead)
-    summary = get_today_summary(request.user, deck=deck, scope=scope)
-    can_undo = _has_history_for_scope(request, scope)
-    if not next_card:
-        return render(
-            request,
-            'core/review/partials/empty.html',
-            {
-                'summary': summary,
-                'deck': deck,
-                'study_set': study_set,
-                'scope': scope,
-                'pull_ahead': pull_ahead,
-                'can_undo': can_undo,
-            },
-        )
-    ensure_state(next_card)
-    rating_previews = build_rating_previews(next_card, now=now)
-    return render(
-        request,
-        'core/review/partials/front.html',
-        {
-            'card': next_card,
-            'deck': deck,
-            'study_set': study_set,
-            'scope': scope,
-            'pull_ahead': pull_ahead,
-            'summary': summary,
-            'rating_previews': rating_previews,
-            'can_undo': can_undo,
-        },
-    )
+    return review_next(request)
 
 
 @login_required
+@transaction.atomic
 def review_undo(request: HttpRequest) -> HttpResponse:
     deck, study_set, scope, pull_ahead = _resolve_scope(request)
     _ensure_history_scope(request, scope)
+    lock_user_study(request.user)
     entry = _pop_review_history_entry(request, scope)
     if not entry:
         return review_next(request)
@@ -380,6 +361,10 @@ def review_undo(request: HttpRequest) -> HttpResponse:
         id=entry.get('card_id'),
         user=request.user,
     )
+    review_id = entry.get('review_id')
+    latest = Review.objects.filter(card=card, user=request.user).order_by('-reviewed_at', '-pk').values_list('pk', flat=True).first()
+    if not review_id or latest != review_id:
+        return review_next(request, study_notice='The review history has changed. Continue with the current queue.')
     state = ensure_state(card)
     snapshot = entry.get('state', {})
     if isinstance(snapshot, dict):
@@ -388,9 +373,7 @@ def review_undo(request: HttpRequest) -> HttpResponse:
     if isinstance(tags_before, list):
         card.tags = list(tags_before)
         card.save(update_fields=['tags'])
-    review_id = entry.get('review_id')
-    if review_id:
-        Review.objects.filter(id=review_id, user=request.user).delete()
+    Review.objects.filter(id=review_id, user=request.user).delete()
     summary = get_today_summary(request.user, deck=deck, scope=scope)
     now = timezone.now()
     rating_previews = build_rating_previews(card, now=now)

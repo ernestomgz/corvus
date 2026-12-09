@@ -23,6 +23,7 @@ class Deck(models.Model):
     parent = models.ForeignKey('self', null=True, blank=True, on_delete=models.CASCADE, related_name='children')
     name = models.CharField(max_length=255)
     description = models.TextField(blank=True)
+    daily_study_limit = models.PositiveIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
 
     objects = UserScopedQuerySet.as_manager()
@@ -329,6 +330,13 @@ class Card(models.Model):
         super().save(*args, **kwargs)
 
 
+class CardReviewNote(models.Model):
+    card = models.OneToOneField(Card, on_delete=models.CASCADE, primary_key=True, related_name='review_note')
+    note = models.TextField(max_length=2000, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 class SchedulingState(models.Model):
     QUEUE_STATUS_CHOICES = [
         ('new', 'New'),
@@ -357,6 +365,8 @@ class Review(models.Model):
     id = models.BigAutoField(primary_key=True)
     card = models.ForeignKey(Card, on_delete=models.CASCADE, related_name='reviews')
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='reviews')
+    deck_at_review = models.ForeignKey(Deck, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    introduced_new_card = models.BooleanField(null=True, blank=True)
     reviewed_at = models.DateTimeField(default=timezone.now)
     rating = models.SmallIntegerField()
     elapsed_days = models.IntegerField()

@@ -6,7 +6,7 @@ from functools import cached_property
 from typing import Optional
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Case, Count, DateTimeField, Q, Value, When
 from django.utils import timezone
 
 from ..models import Card, Deck, Review, SchedulingState, StudySet
@@ -19,6 +19,7 @@ from ..scheduling import (
     simulate_rating,
 )
 from .note_sources import note_type_label, preset_source_types
+from .study_limits import StudyDay, lock_user_study
 
 RATING_LABELS = {
     0: 'Again',
@@ -33,6 +34,8 @@ class TodaySummary:
     new_count: int
     review_count: int
     due_count: int
+    daily_limit_reached: bool = False
+    can_pull_ahead: bool = False
 
 
 @dataclass(frozen=True)
@@ -124,7 +127,7 @@ def _resolve_scope(deck: Optional[Deck], scope: Optional[StudyScope]) -> Optiona
 
 def _scoped_states(user, deck: Optional[Deck] = None, scope: Optional[StudyScope] = None):
     resolved_scope = _resolve_scope(deck, scope)
-    qs = SchedulingState.objects.select_related('card', 'card__deck').filter(card__user=user)
+    qs = SchedulingState.objects.select_related('card', 'card__deck', 'card__review_note').filter(card__user=user)
     if resolved_scope:
         if resolved_scope.note_type:
             return qs.filter(card_id__in=resolved_scope.note_type_cards.values('pk'))
@@ -154,16 +157,36 @@ def _scoped_states(user, deck: Optional[Deck] = None, scope: Optional[StudyScope
     return qs
 
 
-def get_today_summary(user, deck: Optional[Deck] = None, *, now=None, scope: Optional[StudyScope] = None) -> TodaySummary:
-    now = now or timezone.now()
+def get_today_summary(
+    user, deck: Optional[Deck] = None, *, now=None, scope: Optional[StudyScope] = None, study_day: StudyDay | None = None,
+) -> TodaySummary:
+    study_day = study_day or StudyDay(user, now=now)
     states = _scoped_states(user, deck, scope)
-    learning_due = states.filter(queue_status__in=['learn', 'relearn'], due_at__lte=now)
-    review_due = states.filter(queue_status='review', due_at__lte=now)
-    new_cards = states.filter(queue_status='new')
+    due = Q(queue_status__in=['learn', 'relearn', 'review'], due_at__lte=study_day.now)
+    new = Q(queue_status='new')
+    upcoming = ~new & Q(due_at__gt=study_day.now)
+    if study_day.remaining_by_deck:
+        candidates = states.filter(due | new).annotate(
+            priority=Case(When(queue_status__in=['learn', 'relearn'], then=0), When(queue_status='review', then=1), default=2),
+            scheduled=Case(When(queue_status='new', then=Value(None)), default='due_at', output_field=DateTimeField()),
+        ).order_by('priority', 'scheduled', 'card__created_at', 'card_id').values_list('card_id', 'card__deck_id', 'queue_status')
+        counts, limited = study_day.count_in_queue_order(candidates.iterator())
+        return TodaySummary(
+            new_count=counts['new'], review_count=counts['review'],
+            due_count=counts['learn'] + counts['relearn'] + counts['review'], daily_limit_reached=limited,
+            can_pull_ahead=study_day.available(states).filter(upcoming).exists(),
+        )
+
+    counts = states.aggregate(
+        new=Count('pk', filter=new),
+        review=Count('pk', filter=Q(queue_status='review', due_at__lte=study_day.now)),
+        due=Count('pk', filter=due),
+        upcoming=Count('pk', filter=upcoming),
+    )
+    new_count = min(counts['new'], study_day.new_remaining)
     return TodaySummary(
-        new_count=new_cards.count(),
-        review_count=review_due.count(),
-        due_count=learning_due.count() + review_due.count(),
+        new_count=new_count, review_count=counts['review'], due_count=counts['due'],
+        daily_limit_reached=new_count < counts['new'], can_pull_ahead=bool(counts['upcoming']),
     )
 
 
@@ -175,31 +198,28 @@ def get_next_card(
     now=None,
     scope: Optional[StudyScope] = None,
     allow_ahead: bool = False,
+    study_day: StudyDay | None = None,
 ) -> Optional[Card]:
-    now = now or timezone.now()
-    config = config or get_scheduler_config()
-    states = _scoped_states(user, deck, scope)
+    study_day = study_day or StudyDay(user, now=now, config=config)
+    now = study_day.now
+    states = study_day.available(_scoped_states(user, deck, scope))
 
-    learning = states.filter(queue_status__in=['learn', 'relearn'], due_at__lte=now).order_by('due_at', 'card__created_at')
+    learning = states.filter(queue_status__in=['learn', 'relearn'], due_at__lte=now).order_by('due_at', 'card__created_at', 'card_id')
     state = learning.first()
     if state:
         return state.card
 
-    review_due = states.filter(queue_status='review', due_at__lte=now).order_by('due_at', 'card__created_at').first()
+    review_due = states.filter(queue_status='review', due_at__lte=now).order_by('due_at', 'card__created_at', 'card_id').first()
     if review_due:
         return review_due.card
 
-    if config.new_limit <= 0:
-        return None
-
-    new_cards_qs = states.filter(Q(queue_status='new') | Q(due_at__isnull=True, queue_status='new')).order_by('card__created_at')
-    limited = new_cards_qs[: config.new_limit]
-    first_state = limited.first()
-    if first_state:
-        return first_state.card
+    if study_day.new_remaining:
+        new_state = states.filter(queue_status='new').order_by('card__created_at', 'card_id').first()
+        if new_state:
+            return new_state.card
 
     if allow_ahead:
-        upcoming = states.filter(due_at__isnull=False).order_by('due_at', 'card__created_at').first()
+        upcoming = states.exclude(queue_status='new').filter(due_at__gt=now).order_by('due_at', 'card__created_at').first()
         if upcoming:
             return upcoming.card
     return None
@@ -214,16 +234,21 @@ def grade_card_for_user(
     now=None,
     config: Optional[SchedulerConfig] = None,
 ) -> tuple[GradeResult, Review]:
-    card = Card.objects.select_for_update().select_related('deck').get(id=card_id, user=user)
-    config = config or get_scheduler_config()
-    ensure_state(card, config)
-    result = grade_card(card, rating, now=now, config=config)
+    lock_user_study(user)
+    card = Card.objects.select_for_update().get(id=card_id, user=user)
+    study_day = StudyDay(user, now=now, config=config)
+    state = ensure_state(card, study_day.config)
+    introduced = state.queue_status == 'new'
+    study_day.check_grade(card, is_new=introduced)
+    result = grade_card(card, rating, now=study_day.now, config=study_day.config)
 
     review = Review.objects.create(
         card=card,
         user=user,
+        deck_at_review_id=card.deck_id,
+        introduced_new_card=introduced,
         rating=rating,
-        reviewed_at=now or timezone.now(),
+        reviewed_at=study_day.now,
         elapsed_days=result.elapsed_days,
         interval_before=result.interval_before,
         interval_after=result.interval_after,

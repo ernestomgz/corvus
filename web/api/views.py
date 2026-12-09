@@ -31,6 +31,7 @@ from core.models import (
 )
 from core.scheduling import ensure_state
 from core.services.review import get_next_card, get_today_summary, grade_card_for_user
+from core.services.study_limits import StudyLimitReached
 from core.services.decks import get_deck_by_full_path
 from core.services.knowledge_maps import KnowledgeMapImportError, import_knowledge_map_from_payload
 from core.services.note_sources import normalise_note_type, resolve_note_type, save_note_type, source_metadata
@@ -787,7 +788,10 @@ def review_grade(request: HttpRequest) -> JsonResponse:
             return _json_error('deck not found', status=404)
     if not Card.objects.filter(id=card_id, user=user).exists():
         return _json_error('card not found', status=404)
-    grade_card_for_user(user=user, card_id=card_id, rating=rating_int)
+    try:
+        grade_card_for_user(user=user, card_id=card_id, rating=rating_int)
+    except StudyLimitReached as exc:
+        return _json_error(str(exc), status=409)
     next_card = get_next_card(user, deck)
     return JsonResponse({'next_available': next_card is not None})
 

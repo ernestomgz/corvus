@@ -47,7 +47,7 @@
     </header>
 
     <section class="rounded border bg-white p-4 sm:p-6 shadow-sm min-h-[60vh]" id="review-shell"
-             data-total="{{ summary.new_count|add:summary.review_count|add:summary.due_count }}">
+             data-total="{{ summary.new_count|add:summary.due_count }}">
         {% if deck %}
             <div id="review-panel" hx-get="{% url 'review:next' %}?deck_id={{ deck.id }}{% if pull_ahead %}&pull_ahead=1{% endif %}" hx-trigger="load" hx-target="#review-panel" hx-swap="innerHTML">
                 <div class="py-10 text-center text-gray-500">Loading...</div>
@@ -80,9 +80,8 @@
             if (!panel) return;
             const remainingContainer = panel.querySelector('[data-remaining-counts]');
             const remainingNew = parseInt(remainingContainer?.dataset.remainingNew || '0', 10) || 0;
-            const remainingReview = parseInt(remainingContainer?.dataset.remainingReview || '0', 10) || 0;
             const remainingDue = parseInt(remainingContainer?.dataset.remainingDue || '0', 10) || 0;
-            const remainingTotal = remainingNew + remainingReview + remainingDue;
+            const remainingTotal = remainingNew + remainingDue;
             const total = initialTotal || (remainingTotal || 1);
             const completed = Math.max(0, total - remainingTotal);
             const percent = Math.min(100, Math.round((completed / total) * 100));

@@ -5,7 +5,7 @@ from typing import Iterable
 
 from django import forms
 
-from .models import Card, Deck, StudySet, UserSettings
+from .models import Card, CardReviewNote, Deck, StudySet, UserSettings
 
 
 def _normalise_tags(raw: Iterable[str]) -> list[str]:
@@ -20,11 +20,13 @@ def _normalise_tags(raw: Iterable[str]) -> list[str]:
 class DeckForm(forms.ModelForm):
     class Meta:
         model = Deck
-        fields = ['name', 'parent', 'description']
+        fields = ['name', 'parent', 'description', 'daily_study_limit']
+        labels = {'daily_study_limit': 'Daily study limit'}
         widgets = {
             'name': forms.TextInput(attrs={'class': 'w-full border rounded p-2'}),
             'parent': forms.Select(attrs={'class': 'w-full border rounded p-2'}),
             'description': forms.Textarea(attrs={'class': 'w-full border rounded p-2', 'rows': 3}),
+            'daily_study_limit': forms.NumberInput(attrs={'class': 'w-full border rounded p-2', 'min': 0}),
         }
 
     def __init__(self, *args, user=None, **kwargs):
@@ -39,6 +41,15 @@ class DeckForm(forms.ModelForm):
         else:
             parent_field.queryset = Deck.objects.none()
         parent_field.empty_label = 'No parent (top level)'
+        self.fields['daily_study_limit'].help_text = (
+            'Maximum distinct cards per day across this deck and its subdecks. '
+            'Leave blank for no additional limit. Enter 0 to stop starting cards in this deck.'
+        )
+
+    def clean_daily_study_limit(self):
+        if self.add_prefix('daily_study_limit') not in self.data:
+            return self.instance.daily_study_limit
+        return self.cleaned_data['daily_study_limit']
 
     def save(self, commit: bool = True):
         deck = super().save(commit=False)
@@ -189,7 +200,14 @@ class CardForm(forms.ModelForm):
         return card
 
 
+class CardReviewNoteForm(forms.ModelForm):
+    class Meta:
+        model = CardReviewNote
+        fields = ['note']
+
+
 class CardFilterForm(forms.Form):
+    needs_review = forms.BooleanField(required=False)
     deck = forms.ModelChoiceField(queryset=Deck.objects.none(), required=False)
     tag = forms.CharField(required=False)
     q = forms.CharField(required=False, label='Search')
@@ -250,6 +268,10 @@ class KnowledgeMapImportForm(forms.Form):
 
 
 class UserSettingsForm(forms.ModelForm):
+    new_card_daily_limit = forms.IntegerField(
+        min_value=0, widget=forms.NumberInput(attrs={'class': 'w-full border rounded p-2', 'min': 0}),
+    )
+
     class Meta:
         model = UserSettings
         fields = [
@@ -262,7 +284,6 @@ class UserSettingsForm(forms.ModelForm):
         widgets = {
             'default_deck': forms.Select(attrs={'class': 'w-full border rounded p-2'}),
             'default_study_set': forms.Select(attrs={'class': 'w-full border rounded p-2'}),
-            'new_card_daily_limit': forms.NumberInput(attrs={'class': 'w-full border rounded p-2', 'min': 0}),
             'notifications_enabled': forms.CheckboxInput(attrs={'class': 'h-4 w-4 text-indigo-600'}),
             'theme': forms.Select(attrs={'class': 'w-full border rounded p-2'}),
         }

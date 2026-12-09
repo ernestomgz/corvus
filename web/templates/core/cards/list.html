@@ -6,7 +6,7 @@
         <h1 class="text-2xl font-semibold">Cards</h1>
         <a href="{% url 'cards:create' %}" class="rounded bg-indigo-600 px-4 py-2 text-white hover:bg-indigo-700">New Card</a>
     </div>
-    <form method="get" class="grid gap-4 rounded border bg-white p-4 shadow md:grid-cols-4">
+    <form method="get" class="grid gap-4 rounded border bg-white p-4 shadow sm:grid-cols-2 lg:grid-cols-5">
         <div>
             {{ filter_form.deck.label_tag }}
             {{ filter_form.deck }}
@@ -19,6 +19,9 @@
             {{ filter_form.q.label_tag }}
             {{ filter_form.q }}
         </div>
+        <label class="flex items-center gap-2 self-end py-2 text-sm text-slate-700">
+            {{ filter_form.needs_review }} Needs review
+        </label>
         <div class="md:flex md:items-end">
             <button type="submit" class="w-full rounded border border-slate-200 px-4 py-2 text-slate-600 hover:bg-slate-50">Apply</button>
         </div>

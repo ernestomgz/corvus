@@ -6,16 +6,22 @@ from core.models import NoteSource
 
 
 @pytest.mark.django_db(transaction=True)
-def test_existing_notes_are_backfilled_as_questions(deck_factory, card_factory):
-    MigrationExecutor(connection).migrate([('core', '0002_unique_top_level_deck_names')])
+def test_existing_notes_are_backfilled_as_questions(user_factory):
+    executor = MigrationExecutor(connection)
+    head = executor.loader.graph.leaf_nodes('core')
+    start = [('core', '0002_unique_top_level_deck_names')]
+    executor.migrate(start)
+    apps = executor.loader.project_state(start).apps
+    deck_model = apps.get_model('core', 'Deck')
+    card_model = apps.get_model('core', 'Card')
     try:
-        root = deck_factory(name='STEM')
-        note_deck = deck_factory(user=root.user, parent=root, name='BJT.md')
-        card_factory(user=root.user, deck=note_deck, source_path='Electronics/BJT.md')
-        card_factory(user=root.user, deck=note_deck, source_path='Electronics/BJT.md')
-        card_factory(user=root.user, deck=note_deck)
+        user = user_factory()
+        root = deck_model.objects.create(user_id=user.pk, name='STEM')
+        note_deck = deck_model.objects.create(user_id=user.pk, parent=root, name='BJT.md')
+        for path in ['Electronics/BJT.md', 'Electronics/BJT.md', None]:
+            card_model.objects.create(user_id=user.pk, deck=note_deck, source_path=path)
     finally:
-        MigrationExecutor(connection).migrate([('core', '0003_note_source')])
+        MigrationExecutor(connection).migrate(head)
 
-    source = NoteSource.objects.get(user=root.user)
+    source = NoteSource.objects.get(user=user)
     assert (source.source_root_deck_id, source.source_path, source.note_type) == (root.id, 'Electronics/BJT.md', 'questions')

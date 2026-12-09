@@ -13,6 +13,7 @@
             <a href="{% url 'cards:delete' card.id %}" class="rounded border border-red-200 px-4 py-2 text-red-600 hover:bg-red-50">Delete</a>
         </div>
     </div>
+    {% include 'core/cards/partials/review_note.html' %}
     <div class="grid gap-6 rounded border bg-white p-6 shadow">
         <div>
             <h2 class="text-lg font-semibold text-gray-700">Front</h2>

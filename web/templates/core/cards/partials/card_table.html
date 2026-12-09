@@ -14,7 +14,13 @@
         {% for card in cards %}
             <tr>
                 <td class="px-4 py-3 font-medium text-gray-800">{{ card.deck.full_path }}</td>
-                <td class="px-4 py-3 text-gray-700">{{ card.front_md|truncatechars:80 }}</td>
+                <td class="px-4 py-3 text-gray-700">
+                    {{ card.front_md|truncatechars:80 }}
+                    {% if card.review_note and not card.review_note.resolved_at %}
+                        <div class="mt-1 text-xs text-amber-800">Needs review{% if card.review_note.note %} · {{ card.review_note.note|truncatechars:120 }}{% endif %}</div>
+                        {% if card.source_path %}<div class="mt-1 break-all text-xs text-slate-500">{{ card.source_path }}</div>{% endif %}
+                    {% endif %}
+                </td>
                 <td class="px-4 py-3 text-gray-500 font-mono text-xs">
                     {% if card.import_id %}
                         {{ card.import_id }}

@@ -50,6 +50,9 @@ docker compose exec web pytest
 The suite covers SM-2 scheduling transitions, importer behaviours, permission boundaries, API review flow, and end-to-end import/re-import scenarios. (Tests were not executed in this workspace because Python is unavailable on the host; please run the command above.)
 
 ## Notable Features
+
+- Flag a card during study and leave a review note. In **Cards**, use **Needs review** to find flagged cards and mark a note resolved after fixing the card.
+- Set a deck's **Daily study limit** under **Manage → Edit deck**. A parent limit counts distinct cards across its subdecks, including cards studied through tags or presets. The account's **New card daily limit** also applies across decks. Cards already studied that day can repeat. The study day starts at 04:00 UTC by default.
 - Email/password auth with custom `User` model (PBKDF2 hashes).
 - Deck CRUD with HTMX-enhanced inline creation.
 - Card browser with filtering, detail view, and editing.

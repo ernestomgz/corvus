@@ -105,6 +105,7 @@ export class CorvusClient {
       method: "POST",
       body: JSON.stringify({
         source_hash: sourceHash,
+        selected_only: true,
         decisions,
       }),
       headers: {

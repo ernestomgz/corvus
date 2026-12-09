@@ -81,8 +81,8 @@ test("replaces real TikZ blocks once per source and keeps original card marker l
   let updated;
   const app = { vault: { cachedRead: async () => original, process: async (_, update) => { updated = update(original); } } };
   const count = await writeBackImportIds(app, {}, preview, { cards: [
-    { index: 0, marker_line: serverMarkerLine, marker_kind: "card", import_id: "a1" },
-    { index: 1, marker_line: serverMarkerLine, marker_kind: "reverse", import_id: "a2" },
+    { index: 0, status: "created", marker_line: serverMarkerLine, marker_kind: "card", import_id: "a1" },
+    { index: 1, status: "created", marker_line: serverMarkerLine, marker_kind: "reverse", import_id: "a2" },
   ] });
   assert.equal(count, 1);
   assert.equal(updated, lines.map((line, i) => i === originalMarkerLine - 1 ? "#card-reverse id:a1|a2" : line).join("\r\n"));
@@ -121,7 +121,7 @@ test("ID writeback preserves the note's line endings and existing reverse ID", a
   const app = { vault: { cachedRead: async () => original, process: async (_, update) => { updated = update(original); } } };
   const preview = { source_hash: sourceHash, cards: [{ index: 0, marker_line: 3, marker_column: 9, will_write_back_id: true }] };
 
-  await writeBackImportIds(app, {}, preview, { cards: [{ index: 0, marker_kind: "card", import_id: "cd" }] });
+  await writeBackImportIds(app, {}, preview, { cards: [{ index: 0, status: "created", marker_kind: "card", import_id: "cd" }] });
   assert.equal(updated, "Title\r\n\nQuestion #card-reverse id:cd|ab\r\nAnswer\n");
 });
 
@@ -165,12 +165,12 @@ test("rewrites only real image destinations and adds IDs at the original marker 
   const preview = await client.createPreview(originalSource);
   assert.equal(preview.cards[0].marker_line, lines.indexOf(question) + 1);
   assert.equal(preview.cards[0].marker_column, question.indexOf("#card-reverse"));
-  await writeBackImportIds(app, file, preview, { cards: [{ index: 1, marker_kind: "reverse", import_id: "bef0" }] });
+  await writeBackImportIds(app, file, preview, { cards: [{ index: 1, status: "created", marker_kind: "reverse", import_id: "bef0" }] });
   assert.equal(updated, original.replace(`${question}\r\n`, `${question}|bef0\r\n`));
 
   app.vault.process = async (_, update) => { updated = update(`${original}\r\nAn unsynced edit.`); };
   await assert.rejects(
-    writeBackImportIds(app, file, preview, { cards: [{ index: 1, marker_kind: "reverse", import_id: "bef0" }] }),
+    writeBackImportIds(app, file, preview, { cards: [{ index: 1, status: "created", marker_kind: "reverse", import_id: "bef0" }] }),
     /note changed before their IDs could be written/,
   );
 
@@ -179,4 +179,22 @@ test("rewrites only real image destinations and adds IDs at the original marker 
   }) });
   const audit = await client.auditNote(originalSource);
   assert.deepEqual(audit.errors, [`Line ${lines.indexOf(question) + 1} · Missing answer.`]);
+});
+
+test("ID writeback uses only saved cards from a partial apply", async () => {
+  const original = "One #card-reverse\nAnswer\n\nTwo #card\nAnswer\n\nThree #card";
+  const sourceHash = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(original))).toString("hex");
+  let updated;
+  const app = { vault: { cachedRead: async () => original, process: async (_, update) => { updated = update(original); } } };
+  const preview = { source_hash: sourceHash, cards: [1, 1, 4, 7].map((marker_line, index) => ({
+    index, marker_line, marker_column: index === 3 ? 6 : 4, will_write_back_id: true,
+  })) };
+  const count = await writeBackImportIds(app, {}, preview, { cards: [
+    { index: 0, status: "skipped", marker_kind: "card", import_id: "a1" },
+    { index: 1, status: "created", marker_kind: "reverse", import_id: "a2" },
+    { index: 2, status: "unchanged", marker_kind: "card", import_id: "a3" },
+    { index: 3, status: "invalid", marker_kind: "card", import_id: "a4" },
+  ] });
+  assert.equal(count, 1);
+  assert.equal(updated, original.replace("#card-reverse", "#card-reverse id:|a2"));
 });

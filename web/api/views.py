@@ -351,7 +351,9 @@ def _serialise_obsidian_session(session: ImportSession) -> dict[str, Any]:
                 'errors': list(card.get('errors') or []),
                 'target_deck_path': card['target_deck_path'],
                 'deck_path': list(card.get('deck_path') or []),
-                'will_write_back_id': bool(card.get('import_id')) and not bool(card.get('had_explicit_import_id')),
+                'will_write_back_id': bool(card.get('import_id')) and not (
+                    card.get('had_explicit_import_id') or card.get('errors') or card.get('unchanged')
+                ),
             }
         )
     return {
@@ -1019,6 +1021,9 @@ def obsidian_preview_apply(request: HttpRequest, session_id: str) -> JsonRespons
     if source_hash != expected_hash:
         return _json_error('source_hash does not match preview session', status=409)
 
+    selected_only = payload.get('selected_only', False)
+    if not isinstance(selected_only, bool):
+        return _json_error('selected_only must be a boolean')
     raw_decisions = payload.get('decisions', [])
     if raw_decisions is None:
         raw_decisions = []
@@ -1029,17 +1034,28 @@ def obsidian_preview_apply(request: HttpRequest, session_id: str) -> JsonRespons
     for item in raw_decisions:
         if not isinstance(item, dict):
             return _json_error('decisions items must be objects')
+        raw_index = item.get('index')
         try:
-            index = int(item.get('index'))
+            if type(raw_index) not in (int, str):
+                raise ValueError
+            index = int(raw_index)
         except (TypeError, ValueError):
             return _json_error('decision index must be an integer')
+        if index in decisions:
+            return _json_error('decisions must contain each card index at most once')
         action = str(item.get('action') or '').strip().lower()
         if action not in {'apply', 'skip'}:
             return _json_error("decision action must be 'apply' or 'skip'")
         decisions[index] = 'imported' if action == 'apply' else 'skip'
 
+    if not decisions.keys() <= {card['index'] for card in (session.payload or {}).get('cards', [])}:
+        return _json_error('The selection contains a card outside this preview.')
+    selected_indices = {index for index, action in decisions.items() if action == 'imported'} if selected_only else None
+
     try:
-        import_record = apply_markdown_session(session, decisions=decisions)
+        import_record = apply_markdown_session(
+            session, decisions=None if selected_only else decisions, selected_indices=selected_indices,
+        )
     except MarkdownImportError as exc:
         return _json_error(str(exc), status=400)
 

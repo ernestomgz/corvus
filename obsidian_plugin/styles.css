@@ -112,6 +112,7 @@
   --corvus-vault-columns: minmax(0, 1.5fr) 5.5rem minmax(0, 1fr);
 }
 
+.corvus-preview-filters,
 .corvus-vault-sync-filters {
   display: flex;
   flex-wrap: wrap;
@@ -119,12 +120,14 @@
   margin-bottom: 1rem;
 }
 
+.corvus-preview-filters button,
 .corvus-vault-sync-filters button {
   background: transparent;
   box-shadow: none;
   border: 1px solid var(--background-modifier-border);
 }
 
+.corvus-preview-filters button[aria-pressed="true"],
 .corvus-vault-sync-filters button[aria-pressed="true"] {
   color: var(--text-on-accent);
   background: var(--interactive-accent);

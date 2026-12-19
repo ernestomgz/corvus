@@ -83,10 +83,6 @@ _BLOCK_PLACEHOLDER_PARA_RE = re.compile(
     re.IGNORECASE,
 )
 _MATH_CLASS_RE = re.compile(r'class=["\'][^"\']*\bmath\b', re.IGNORECASE)
-_TIKZ_CODE_RE = re.compile(
-    r'<pre><code class="language-(?P<lang>tikz|latex)">(?P<body>.*?)</code></pre>',
-    re.IGNORECASE | re.DOTALL,
-)
 
 
 class _MathSegment(tuple):
@@ -206,16 +202,6 @@ class _DropScripts:
                 continue
             if not depth:
                 yield token
-
-
-def _mark_legacy_tikz_blocks(html_value: str) -> str:
-    def repl(match: re.Match[str]) -> str:
-        body = match.group('body')
-        if match.group('lang').lower() == 'tikz' or '\\begin{tikzpicture' in body or '\\begin{circuitikz' in body:
-            return match.group(0).replace('<pre>', '<pre data-corvus-tikz>', 1)
-        return match.group(0)
-
-    return _TIKZ_CODE_RE.sub(repl, html_value)
 
 
 def _has_delimiters(text: str, candidates: tuple[tuple[str, str], ...]) -> bool:
@@ -384,4 +370,4 @@ def render_to_html(content: str | None) -> str:
         filters=[_DropScripts],
     )
     cleaned = cleaner.clean(html_value)
-    return _mark_legacy_tikz_blocks(_ensure_mathjax_markup(cleaned))
+    return _ensure_mathjax_markup(cleaned)

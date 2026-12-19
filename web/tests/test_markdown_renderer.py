@@ -66,11 +66,11 @@ def test_render_preserves_script_like_text_and_math_in_fenced_code():
 
 
 @pytest.mark.parametrize('language', ['tikz', 'latex'])
-def test_render_marks_legacy_tikz_as_inert_code(language):
+def test_render_keeps_raw_tikz_as_inert_code(language):
     rendered = render_to_html(
         f'```{language}\n\\begin{{tikzpicture}}\n% </script>\n\\node {{$x$}};\n\\end{{tikzpicture}}\n```'
     )
-    assert f'<pre data-corvus-tikz><code class="language-{language}">' in rendered
+    assert f'<pre><code class="language-{language}">' in rendered
     assert '&lt;/script&gt;' in rendered
     assert '$x$' in rendered
     assert '<script' not in rendered

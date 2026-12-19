@@ -1,4 +1,5 @@
 import pytest
+from django.templatetags.static import static
 from django.urls import reverse
 
 pytestmark = pytest.mark.django_db
@@ -8,6 +9,14 @@ def test_public_pages(client):
     for url in [reverse('accounts:login'), reverse('accounts:register')]:
         response = client.get(url)
         assert response.status_code == 200
+        for asset in (
+            'css/tailwind.css',
+            'core/mathjax.js',
+            'vendor/htmx/dist/htmx.min.js',
+            'vendor/mathjax/es5/tex-mml-chtml.js',
+        ):
+            assert static(asset).encode() in response.content
+        assert b'tikzjax' not in response.content.lower()
 
 
 def test_authenticated_pages(client, user_factory, deck_factory, card_factory):

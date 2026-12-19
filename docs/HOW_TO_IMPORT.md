@@ -238,7 +238,7 @@ For Markdown cards without an ID, the web preview may show **Similar cards** bas
 1. The upload view in `web/import_md/views.py` accepts a Markdown file or ZIP. Obsidian sends the note and its attachments through the API in `web/api/views.py`.
 2. `web/import_md/services.py` opens the archive, reads the Markdown, builds the front and back around each marker, and resolves attachment paths. The preview records cards and validation errors. Vault Sync Check uses the same parser in read-only mode.
 3. Apply creates or updates `Card` rows. `front_md` and `back_md` store Markdown. Updating by an existing card ID preserves its scheduling state. Obsidian writes new IDs to the original marker, even when a TikZ block earlier in the note was converted to an image for upload.
-4. `web/core/services/markdown_renderer.py` turns the stored Markdown into sanitized HTML for import preview, card details, and review. The browser typesets math. Obsidian-rendered TikZ diagrams arrive as image attachments.
+4. `web/core/services/markdown_renderer.py` turns the stored Markdown into sanitized HTML for import preview, card details, and review. The browser typesets math. Raw TikZ fences display as code. The Obsidian plugin renders supported TikZ blocks in Obsidian and uploads them as PNG attachments that the web app displays as images.
 
 ## Media
 

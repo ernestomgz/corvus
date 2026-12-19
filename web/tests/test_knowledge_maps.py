@@ -131,3 +131,4 @@ def test_knowledge_map_detail_view_displays_tree(client):
     body = response.content.decode()
     assert 'Root Node' in body
     assert 'km:demo-grid:root.scope' in body
+    assert '/static/vendor/d3/dist/d3.min.js' in body

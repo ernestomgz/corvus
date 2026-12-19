@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}{{ knowledge_map.name }} · Knowledge Map{% endblock %}
 {% block content %}
 <div class="max-w-4xl mx-auto space-y-6">
@@ -59,7 +60,7 @@
     </div>
 </div>
 {{ graph_nodes|json_script:"knowledge-map-graph-data" }}
-<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js" defer></script>
+<script src="{% static 'vendor/d3/dist/d3.min.js' %}" defer></script>
 <script defer>
 {% url 'review:study' as study_url %}
 const initKnowledgeMapGraph = () => {

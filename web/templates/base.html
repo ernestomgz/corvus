@@ -4,24 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Corvus SRS{% endblock %}</title>
-    <link href="/static/css/tailwind.css" rel="stylesheet">
+    <link href="{% static 'css/tailwind.css' %}" rel="stylesheet">
     <script src="{% static 'core/deck_picker.js' %}" defer></script>
-    <script src="https://unpkg.com/htmx.org@1.9.10" defer></script>
-    <script>
-        window.MathJax = {
-            tex: {
-                inlineMath: [['$', '$'], ['\\(', '\\)']],
-                displayMath: [['$$', '$$'], ['\\[', '\\]']],
-                processEscapes: true
-            },
-            options: {
-                skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre'],
-                processHtmlClass: 'math|math-inline|math-block'
-            }
-        };
-    </script>
-    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js" defer></script>
-    <script src="https://tikzjax.com/v1/tikzjax.js" defer></script>
+    <script src="{% static 'vendor/htmx/dist/htmx.min.js' %}" defer></script>
+    <script src="{% static 'core/mathjax.js' %}" defer></script>
+    <script src="{% static 'vendor/mathjax/es5/tex-mml-chtml.js' %}" defer></script>
 </head>
 <body class="bg-gray-50 text-gray-900 min-h-screen flex flex-col">
     <header class="bg-white shadow p-4 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
@@ -56,33 +43,5 @@
     <footer class="bg-white border-t p-4 text-center text-xs text-gray-500">
         Corvus SRS - Phase 1 MVP
     </footer>
-    <script>
-        if (!window.triggerMathJax) {
-            window.triggerMathJax = () => {
-                if (window.MathJax && typeof window.MathJax.typesetPromise === 'function') {
-                    window.MathJax.typesetPromise();
-                }
-            };
-            document.addEventListener('DOMContentLoaded', window.triggerMathJax);
-            document.addEventListener('htmx:afterSwap', window.triggerMathJax);
-        }
-        if (!window.triggerTikzJax) {
-            window.triggerTikzJax = () => {
-                for (const code of document.querySelectorAll('pre[data-corvus-tikz] > code')) {
-                    const script = document.createElement('script');
-                    script.type = 'text/tikz';
-                    script.textContent = code.textContent;
-                    code.parentElement.replaceWith(script);
-                }
-                if (window.tikzjax && typeof window.tikzjax.process === 'function') {
-                    window.tikzjax.process(document.body);
-                }
-            };
-            document.addEventListener('DOMContentLoaded', window.triggerTikzJax);
-            document.addEventListener('htmx:afterSwap', window.triggerTikzJax);
-            // Prepare the initial diagrams before the deferred TikZJax script scans the page.
-            window.triggerTikzJax();
-        }
-    </script>
 </body>
 </html>

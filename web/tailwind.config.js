@@ -2,6 +2,7 @@
 module.exports = {
   content: [
     './templates/**/*.html',
+    './core/templates/**/*.html',
     './**/*.py',
     './static_src/**/*.css',
   ],

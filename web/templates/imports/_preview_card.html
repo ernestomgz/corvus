@@ -12,7 +12,7 @@
             <span class="rounded px-2 py-1 text-xs font-medium {% if status == 'invalid' %}bg-red-50 text-red-700{% else %}bg-slate-100 text-slate-700{% endif %}">{{ label }}</span>
             {% if status == 'new' or status == 'updated' %}
                 <label class="inline-flex cursor-pointer items-center gap-1.5 text-slate-700">
-                    <input type="checkbox" name="selected" value="{{ card.index }}" checked class="rounded border-slate-300 text-indigo-600">
+                    <input type="checkbox" name="selected" value="{{ card.index }}" {% if card.included %}checked{% endif %} class="rounded border-slate-300 text-indigo-600">
                     Include<span class="sr-only"> card at {{ card.source_path }}, line {{ card.marker_line }}{% if card.marker_kind == 'reverse' %}, reverse side{% endif %}</span>
                 </label>
             {% endif %}
@@ -40,6 +40,36 @@
             <div class="rendered-card mt-1 overflow-x-auto break-words text-sm">{{ card.back_md|render_card }}</div>
         </div>
     </div>
+
+    {% if card.match_candidates %}
+        <div class="space-y-2 rounded border border-indigo-200 bg-indigo-50/50 p-3 text-sm">
+            <label for="match-{{ card.index }}" class="block font-medium text-slate-800">Similar cards</label>
+            <select id="match-{{ card.index }}" name="match-{{ card.index }}" class="w-full rounded border border-slate-300 bg-white p-2 text-sm">
+                <option value="">Create new card</option>
+                {% for match in card.match_candidates %}
+                    <option value="{{ match.card_id }}" {% if match.card_id == card.match_choice %}selected{% endif %}>Update {% if match.import_id %}#{{ match.import_id }}{% else %}{{ match.front_md|truncatechars:35 }}{% endif %} · {{ match.deck_full_path }}</option>
+                {% endfor %}
+            </select>
+            {% for match in card.match_candidates %}
+                <details class="rounded border border-indigo-100 bg-white p-2">
+                    <summary class="cursor-pointer text-slate-700">Compare {% if match.import_id %}#{{ match.import_id }}{% else %}card{% endif %} · {{ match.front_md|truncatechars:85 }}</summary>
+                    {% if match.deck_full_path != card.target_deck_path %}
+                        <p class="mt-2 text-xs text-slate-600">Updating moves this card from {{ match.deck_full_path }} to {{ card.target_deck_path }}.</p>
+                    {% endif %}
+                    <div class="mt-2 grid gap-2 md:grid-cols-2">
+                        <div class="min-w-0 rounded bg-slate-50 p-2">
+                            <h2 class="text-xs font-medium text-slate-500">Existing front</h2>
+                            <div class="rendered-card overflow-x-auto break-words">{{ match.front_md|render_card }}</div>
+                        </div>
+                        <div class="min-w-0 rounded bg-slate-50 p-2">
+                            <h2 class="text-xs font-medium text-slate-500">Existing back</h2>
+                            <div class="rendered-card overflow-x-auto break-words">{{ match.back_md|render_card }}</div>
+                        </div>
+                    </div>
+                </details>
+            {% endfor %}
+        </div>
+    {% endif %}
 
     {% if card.existing and card.has_changes %}
         <details class="rounded border border-slate-200 p-3 text-sm">

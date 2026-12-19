@@ -6,6 +6,7 @@ from typing import Iterable
 from django import forms
 
 from .models import Card, CardReviewNote, Deck, StudySet, UserSettings
+from .widgets import SearchableDeckSelect
 
 
 def _normalise_tags(raw: Iterable[str]) -> list[str]:
@@ -24,7 +25,7 @@ class DeckForm(forms.ModelForm):
         labels = {'daily_study_limit': 'Daily study limit'}
         widgets = {
             'name': forms.TextInput(attrs={'class': 'w-full border rounded p-2'}),
-            'parent': forms.Select(attrs={'class': 'w-full border rounded p-2'}),
+            'parent': SearchableDeckSelect(attrs={'class': 'w-full border rounded p-2'}),
             'description': forms.Textarea(attrs={'class': 'w-full border rounded p-2', 'rows': 3}),
             'daily_study_limit': forms.NumberInput(attrs={'class': 'w-full border rounded p-2', 'min': 0}),
         }
@@ -70,7 +71,7 @@ class StudySetForm(forms.ModelForm):
         widgets = {
             'name': forms.TextInput(attrs={'class': 'w-full border rounded p-2'}),
             'kind': forms.RadioSelect(attrs={'class': 'flex gap-4 text-sm'}),
-            'deck': forms.Select(attrs={'class': 'w-full border rounded p-2'}),
+            'deck': SearchableDeckSelect(attrs={'class': 'w-full border rounded p-2'}),
             'tag': forms.TextInput(attrs={'class': 'w-full border rounded p-2', 'placeholder': 'e.g. physics'}),
             'decks': forms.CheckboxSelectMultiple(attrs={'class': 'space-y-1'}),
             'tags': forms.CheckboxSelectMultiple(attrs={'class': 'space-y-1'}),
@@ -168,7 +169,7 @@ class CardForm(forms.ModelForm):
         model = Card
         fields = ['deck', 'front_md', 'back_md', 'tags']
         widgets = {
-            'deck': forms.Select(attrs={'class': 'w-full border rounded p-2'}),
+            'deck': SearchableDeckSelect(attrs={'class': 'w-full border rounded p-2'}),
             'front_md': forms.Textarea(attrs={'class': 'w-full border rounded p-2 font-mono', 'rows': 5}),
             'back_md': forms.Textarea(attrs={'class': 'w-full border rounded p-2 font-mono', 'rows': 5}),
         }
@@ -208,7 +209,7 @@ class CardReviewNoteForm(forms.ModelForm):
 
 class CardFilterForm(forms.Form):
     needs_review = forms.BooleanField(required=False)
-    deck = forms.ModelChoiceField(queryset=Deck.objects.none(), required=False)
+    deck = forms.ModelChoiceField(queryset=Deck.objects.none(), required=False, widget=SearchableDeckSelect)
     tag = forms.CharField(required=False)
     q = forms.CharField(required=False, label='Search')
 
@@ -282,7 +283,7 @@ class UserSettingsForm(forms.ModelForm):
             'theme',
         ]
         widgets = {
-            'default_deck': forms.Select(attrs={'class': 'w-full border rounded p-2'}),
+            'default_deck': SearchableDeckSelect(attrs={'class': 'w-full border rounded p-2'}),
             'default_study_set': forms.Select(attrs={'class': 'w-full border rounded p-2'}),
             'notifications_enabled': forms.CheckboxInput(attrs={'class': 'h-4 w-4 text-indigo-600'}),
             'theme': forms.Select(attrs={'class': 'w-full border rounded p-2'}),

@@ -229,7 +229,11 @@ Folder names ending in `.md` use `%2E` in place of the dot before `md`, and lite
 
 ## From upload to review
 
+Use the **Import** page for Markdown (`.md`), ZIP archives of Markdown notes (`.zip`), and Anki packages (`.apkg`). Filter the deck picker by deck name or path. Markdown can import at the top level, and Anki needs a destination deck.
+
 Markdown uploads open a preview by default. Filter by **New**, **Updated**, **Invalid**, or **Unchanged**. **Apply selected** saves the checked new and updated cards across all filters. Invalid and unchanged cards are skipped automatically. To import a valid upload immediately, clear the preview checkbox before uploading.
+
+For Markdown cards without an ID, the web preview may show **Similar cards** based on question wording. Compare the existing card before choosing an update. **Create new card** is the default, and clearing **Include** skips the incoming card. A confirmed match keeps its card ID and review history and uses the incoming note's deck and source path.
 
 1. The upload view in `web/import_md/views.py` accepts a Markdown file or ZIP. Obsidian sends the note and its attachments through the API in `web/api/views.py`.
 2. `web/import_md/services.py` opens the archive, reads the Markdown, builds the front and back around each marker, and resolves attachment paths. The preview records cards and validation errors. Vault Sync Check uses the same parser in read-only mode.

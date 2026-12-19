@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import uuid
-from typing import Iterable
 
 from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
@@ -457,14 +456,3 @@ class ImportSession(models.Model):
             models.Index(fields=['created_at']),
         ]
         ordering = ['-created_at']
-
-
-
-def bulk_upsert_external_ids(external_id_tuples: Iterable[tuple[str, str, Card]]) -> None:
-    """Utility to bulk-create external ids without clobbering existing rows."""
-    objects = [
-        ExternalId(system=system, external_key=external_key, card=card)
-        for system, external_key, card in external_id_tuples
-    ]
-    if objects:
-        ExternalId.objects.bulk_create(objects, ignore_conflicts=True)

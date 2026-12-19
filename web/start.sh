@@ -7,12 +7,8 @@ until pg_isready -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER"; do
   sleep 1
 done
 
-mkdir -p media static/css
-
-if [ -f package.json ]; then
-  npm install --no-fund --no-audit >/dev/null 2>&1 || true
-  npx tailwindcss -i ./static_src/input.css -o ./static/css/tailwind.css --minify || true
-fi
+mkdir -p media
+npm run build
 
 python manage.py migrate
 python manage.py collectstatic --noinput

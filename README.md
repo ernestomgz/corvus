@@ -60,7 +60,7 @@ The suite covers SM-2 scheduling transitions, importer behaviours, permission bo
 - Markdown/Logseq ZIP importer (external ID detection, media copying, state-preserving upserts).
 - Anki `.apkg` importer (SQLite parsing, media remapping, scheduling field mapping on new cards, idempotent re-imports).
 - Public REST API (`/api/v1`) for auth, decks, cards, review flow, and imports.
-- Tailwind CSS build baked into the Docker image; HTMX included via CDN.
+- Tailwind CSS, HTMX, MathJax, and D3 are served by Corvus under `/static/`.
 - Knowledge maps: upload taxonomy JSON to `/api/knowledge-maps/import`, then tag cards with the generated `km:<map>:<node>` strings (see `docs/KNOWLEDGE_MAPS.md`).
 
 ## Useful Commands
@@ -75,6 +75,13 @@ The suite covers SM-2 scheduling transitions, importer behaviours, permission bo
 - `web/import_md/services.py`, `web/import_anki/services.py` – importer pipelines.
 - `web/api/views.py` – session-authenticated JSON endpoints.
 - `web/tests/` – pytest suite with factory_boy fixtures.
+- [Database models and external ID audit](docs/DATABASE.md).
+
+## Frontend assets
+
+Docker installs the locked frontend dependencies at image build time. At startup, Corvus runs `npm run build` and `collectstatic` before serving the assets. Rebuild the web image with `docker compose up -d --build web` after pulling changes to frontend dependencies.
+
+For a local Django checkout, run `npm ci` and `npm run build` from `web/`. This generates Tailwind CSS and copies the vendor distributions, including MathJax components and fonts, into `web/static/`. Run `python manage.py collectstatic` before serving with `DEBUG=0`.
 
 Enjoy building with Corvus! Contributions for later phases (export, richer analytics, etc.) can plug into the existing app structure.
 

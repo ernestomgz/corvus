@@ -21,10 +21,10 @@ RUN apt-get update && apt-get install -y \
 COPY requirements.txt .
 RUN pip install --upgrade pip && pip install -r requirements.txt
 
-# Tailwind build (minimal, no hot reload)
-COPY tailwind.config.js package.json ./
-COPY static_src ./static_src
-RUN mkdir -p static/css && npm install && npx tailwindcss -i ./static_src/input.css -o ./static/css/tailwind.css --minify || true
+# Keep frontend dependencies outside /app so the Compose bind mount can use them.
+ENV CORVUS_NODE_MODULES=/opt/corvus-frontend/node_modules
+COPY package.json package-lock.json /opt/corvus-frontend/
+RUN npm --prefix /opt/corvus-frontend ci --no-fund --no-audit
 
 # Copy app
 COPY . .

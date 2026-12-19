@@ -3,56 +3,31 @@
 {% block content %}
 <div class="mx-auto max-w-4xl space-y-6">
     <h1 class="text-2xl font-semibold">Import Content</h1>
-    <div class="grid gap-6 md:grid-cols-2">
-        <section class="rounded border bg-white p-6 shadow">
-            <h2 class="text-lg font-semibold mb-4">Markdown / Logseq</h2>
-            <form method="post" action="{% url 'imports:markdown' %}" enctype="multipart/form-data">
-                {% csrf_token %}
-                <div class="mb-4">
-                    {{ markdown_form.deck.label_tag }}
-                    {{ markdown_form.deck }}
-                    <p class="mt-1 text-xs text-gray-500">Each Markdown note gets its own deck. Leave the parent deck blank to import at the top level.</p>
-                    {% if markdown_form.deck.errors %}
-                        <p class="text-sm text-red-600">{{ markdown_form.deck.errors.0 }}</p>
-                    {% endif %}
-                </div>
-                <div class="mb-4">
-                    {{ markdown_form.archive.label_tag }}
-                    {{ markdown_form.archive }}
-                    {% if markdown_form.archive.errors %}
-                        <p class="text-sm text-red-600">{{ markdown_form.archive.errors.0 }}</p>
-                    {% endif %}
-                </div>
-                <label class="mb-4 flex cursor-pointer items-center gap-2 text-sm text-gray-600">
-                    <input type="hidden" name="mode" value="immediate">
-                    <input type="checkbox" name="mode" value="preview" class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" checked>
-                    <span>Review cards in a preview before applying</span>
-                </label>
-                <button type="submit" class="rounded bg-indigo-600 px-4 py-2 text-white hover:bg-indigo-700">Upload</button>
-            </form>
-        </section>
-        <section class="rounded border bg-white p-6 shadow">
-            <h2 class="text-lg font-semibold mb-4">Anki .apkg</h2>
-            <form method="post" action="{% url 'imports:anki' %}" enctype="multipart/form-data">
-                {% csrf_token %}
-                <div class="mb-4">
-                    {{ anki_form.deck.label_tag }}
-                    {{ anki_form.deck }}
-                    {% if anki_form.deck.errors %}
-                        <p class="text-sm text-red-600">{{ anki_form.deck.errors.0 }}</p>
-                    {% endif %}
-                </div>
-                <div class="mb-4">
-                    {{ anki_form.package.label_tag }}
-                    {{ anki_form.package }}
-                    {% if anki_form.package.errors %}
-                        <p class="text-sm text-red-600">{{ anki_form.package.errors.0 }}</p>
-                    {% endif %}
-                </div>
-                <button type="submit" class="rounded bg-indigo-600 px-4 py-2 text-white hover:bg-indigo-700">Upload</button>
-            </form>
-        </section>
-    </div>
+    <form id="import-upload" method="post" action="{% url 'imports:upload' %}" enctype="multipart/form-data" class="space-y-4 rounded border bg-white p-6 shadow">
+        {% csrf_token %}
+        <div class="grid gap-5 md:grid-cols-2">
+            <div class="space-y-2">
+                {{ form.upload.label_tag }}
+                {{ form.upload }}
+                <p class="text-xs text-slate-500">Markdown (.md), a ZIP of Markdown notes (.zip), or an Anki package (.apkg).</p>
+                {% for error in form.upload.errors %}<p class="text-sm text-red-600">{{ error }}</p>{% endfor %}
+            </div>
+            <div class="space-y-2">
+                {{ form.deck.label_tag }}
+                {{ form.deck }}
+                <p data-deck-help role="status" class="text-xs text-slate-500">Markdown can use a parent deck. Anki requires a destination deck.</p>
+                {% for error in form.deck.errors %}<p class="text-sm text-red-600">{{ error }}</p>{% endfor %}
+            </div>
+        </div>
+        <div data-markdown-preview>
+            <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                <input type="hidden" name="mode" value="immediate">
+                <input type="checkbox" name="mode" value="preview" class="h-4 w-4 rounded border-slate-300 text-indigo-600" {% if request.POST.mode != 'immediate' %}checked{% endif %}>
+                Preview Markdown cards before applying
+            </label>
+        </div>
+        <button type="submit" class="rounded bg-indigo-600 px-4 py-2 text-white hover:bg-indigo-700">Upload</button>
+    </form>
     {% if sessions %}
     <section class="rounded border bg-white p-6 shadow">
         <h2 class="text-lg font-semibold mb-4">Pending Markdown Imports</h2>
@@ -106,4 +81,28 @@
         </table>
     </section>
 </div>
+<script>
+    (() => {
+        const form = document.getElementById('import-upload');
+        const file = form.querySelector('input[type="file"]');
+        const deck = form.querySelector('select[name="deck"]');
+        const help = form.querySelector('[data-deck-help]');
+        const options = form.querySelector('[data-markdown-preview]');
+        function updateUploadOptions() {
+            const name = file.files[0]?.name || '';
+            const anki = /\.apkg$/i.test(name);
+            deck.required = anki;
+            options.hidden = anki;
+            if (anki) {
+                help.textContent = 'Select the destination deck for the Anki cards.';
+            } else if (/\.(md|zip)$/i.test(name)) {
+                help.textContent = 'Each Markdown note gets its own deck. Leave this blank to import at the top level.';
+            } else {
+                help.textContent = 'Markdown can use a parent deck. Anki requires a destination deck.';
+            }
+        }
+        file.addEventListener('change', updateUploadOptions);
+        updateUploadOptions();
+    })();
+</script>
 {% endblock %}

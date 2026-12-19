@@ -27,6 +27,8 @@ from core.services.decks import ensure_deck_path, plan_deck_path
 from core.services.markdown_syntax import code_block_lines, code_mask, is_escaped, separate_numbered_lists
 from core.services.note_sources import normalise_note_type, resolve_note_type, save_note_type, source_metadata
 
+from .matches import suggest_card_matches
+
 OBSIDIAN_LINK_PATTERN = re.compile(r'!\[\[(?P<path>[^\]]+)\]\]')
 MEDIA_WIKI_PATTERN = re.compile(
     r'\[\[(?P<path>[^\]]+?\.(?:png|jpe?g|gif|svg|webp|mp3|wav|ogg|mp4|mov|m4a|flac))(?:\|[^\]]+)?\]\]',
@@ -923,8 +925,10 @@ def _build_markdown_payload(*, user, deck: Deck | None, uploaded_file, audit: bo
     }
 
 
-def prepare_markdown_session(*, user, deck: Deck | None, uploaded_file) -> ImportSession:
+def prepare_markdown_session(*, user, deck: Deck | None, uploaded_file, suggest_matches: bool = False) -> ImportSession:
     payload = _build_markdown_payload(user=user, deck=deck, uploaded_file=uploaded_file)
+    if suggest_matches:
+        suggest_card_matches(user, payload['cards'])
     total = len(payload['cards'])
     return ImportSession.objects.create(
         user=user,
@@ -1048,9 +1052,39 @@ def prepare_markdown_note_session(
     return session
 
 
+def _resolve_match_updates(user, cards_by_index, apply_indices, match_updates) -> dict[int, Card]:
+    if not match_updates:
+        return {}
+    known = {(card.get('existing') or {}).get('card_id') for card in cards_by_index.values()}
+    chosen = {}
+    targets = set()
+    for index, target in match_updates.items():
+        card = cards_by_index.get(index)
+        if index not in apply_indices or not card or markdown_card_status(card) != 'new':
+            raise MarkdownImportError('Choose a similar card only for a selected new card.')
+        candidate = next((item for item in card.get('match_candidates', []) if item['card_id'] == target), None)
+        if candidate is None or target in known:
+            raise MarkdownImportError('Choose an existing card from the suggestions shown in this preview.')
+        if target in targets:
+            raise MarkdownImportError('Select each existing card at most once per import.')
+        targets.add(target)
+        chosen[index] = candidate
+
+    candidate_ids = [candidate['card_id'] for candidate in chosen.values()]
+    current = {str(card.pk): card for card in Card.objects.for_user(user).filter(pk__in=candidate_ids).order_by('pk').select_for_update()}
+    result = {}
+    for index, candidate in chosen.items():
+        card = current.get(candidate['card_id'])
+        if card is None or card.updated_at.isoformat() != candidate['updated_at']:
+            raise MarkdownImportError('A suggested card has changed. Upload the source again to review the latest version.')
+        result[index] = card
+    return result
+
+
 @transaction.atomic
 def apply_markdown_session(
     session: ImportSession, *, decisions: Dict[int, str] | None = None, selected_indices: set[int] | None = None,
+    match_updates: dict[int, str] | None = None,
 ) -> Import:
     locked_session = ImportSession.objects.select_for_update().get(pk=session.pk)
     if locked_session.status != 'ready':
@@ -1078,6 +1112,7 @@ def apply_markdown_session(
         apply_indices = {index for index in eligible_indices if decisions.get(index) not in {'existing', 'skip'}}
     else:
         apply_indices = eligible_indices & selected_indices
+    matched_cards = _resolve_match_updates(session.user, cards_by_index, apply_indices, match_updates)
 
     root_deck_id = payload.get('root_deck_id')
     root_deck = None
@@ -1097,7 +1132,7 @@ def apply_markdown_session(
 
     expected_cards_by_id = {
         card['import_id']: (card.get('existing') or {}).get('card_id')
-        for index, card in cards_by_index.items() if index in apply_indices and card.get('import_id')
+        for index, card in cards_by_index.items() if index in apply_indices and index not in matched_cards and card.get('import_id')
     }
     for import_id, card_id in Card.objects.filter(import_id__in=expected_cards_by_id).values_list('import_id', 'pk'):
         if str(card_id) != expected_cards_by_id[import_id]:
@@ -1170,7 +1205,8 @@ def apply_markdown_session(
                 summary['decks_created'] += len(created_decks)
 
             existing_payload = card_data.get('existing')
-            if not existing_payload:
+            matched_card = matched_cards.get(index)
+            if not existing_payload and matched_card is None:
                 raw_external_key = card_data['external_key']
                 existing_ext = ExternalId.objects.filter(external_key=raw_external_key).select_related('card').first()
                 # Keep id:: support for old imports. Generated source-location keys are
@@ -1260,7 +1296,7 @@ def apply_markdown_session(
                 continue
 
             try:
-                existing_card = Card.objects.get(id=existing_payload['card_id'], user=session.user)
+                existing_card = matched_card or Card.objects.get(id=existing_payload['card_id'], user=session.user)
             except (KeyError, Card.DoesNotExist):
                 # Card disappeared; treat as new card.
                 card = Card.objects.create(
@@ -1300,7 +1336,8 @@ def apply_markdown_session(
             existing_card.source_path = card_data.get('source_path')
             existing_card.source_anchor = card_data.get('source_anchor')
             existing_card.deck = target_deck
-            existing_card.import_id = card_data.get('import_id')
+            if matched_card is None:
+                existing_card.import_id = card_data.get('import_id')
             existing_card.save(
                 update_fields=[
                     'front_md',

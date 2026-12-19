@@ -70,6 +70,14 @@
         form.addEventListener('formdata', ({ formData }) => {
             const indices = formData.getAll('selected');
             if (indices.length > 1) formData.set('selected', indices.join(','));
+            const selected = new Set(indices);
+            const choices = {};
+            for (const select of form.querySelectorAll('select[name^="match-"]')) {
+                const index = select.name.slice('match-'.length);
+                if (select.value && selected.has(index)) choices[index] = select.value;
+                formData.delete(select.name);
+            }
+            if (Object.keys(choices).length) formData.set('match_updates', JSON.stringify(choices));
         });
         updateSelection();
     })();

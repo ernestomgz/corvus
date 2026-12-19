@@ -29,12 +29,15 @@
             <form method="get" class="mt-3 space-y-3">
                 <div class="space-y-1">
                     <label for="deck" class="text-xs font-medium uppercase tracking-wide text-gray-500">Deck</label>
-                    <select name="deck_id" id="deck" class="w-full rounded border border-gray-300 px-3 py-2">
-                        <option value="">All decks</option>
-                        {% for deck in decks %}
-                            <option value="{{ deck.id }}" {% if active_deck and active_deck.id == deck.id %}selected{% endif %}>{{ deck.full_path }}</option>
-                        {% endfor %}
-                    </select>
+                    <div data-deck-picker class="space-y-2">
+                        {% include 'core/widgets/deck_search.html' with select_id='deck' %}
+                        <select name="deck_id" id="deck" class="w-full rounded border border-gray-300 px-3 py-2">
+                            <option value="">All decks</option>
+                            {% for deck in decks %}
+                                <option value="{{ deck.id }}" {% if active_deck and active_deck.id == deck.id %}selected{% endif %}>{{ deck.full_path }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
                 </div>
                 <div class="space-y-1">
                     <label for="study-set" class="text-xs font-medium uppercase tracking-wide text-gray-500">Custom study set</label>

@@ -1,9 +1,18 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block title %}Study Now | Corvus{% endblock %}
-{% block extra_head %}<script src="{% static 'core/study_goal.js' %}" defer></script>{% endblock %}
+{% block extra_head %}
+    <link rel="preload" href="{% static 'core/raven-anticipating.webp' %}" as="image" media="(prefers-reduced-motion: no-preference)">
+    <link rel="preload" href="{% static 'core/raven-celebrating.webp' %}" as="image">
+    <script src="{% static 'core/study_goal.js' %}" defer></script>
+{% endblock %}
 {% block content %}
 <div class="mx-auto w-full max-w-5xl space-y-6 px-3 sm:px-4 lg:px-6">
+    <div id="study-goal-live" aria-live="polite" hx-get="{% url 'review:goal' %}"
+         hx-trigger="study-goal-rated from:body, study-goal-changed from:body">
+        {% include 'core/review/partials/goal.html' with compact_goal=True %}
+    </div>
+
     <header class="rounded border bg-white p-5 shadow-sm space-y-4">
         <div class="flex flex-col gap-2">
             <div class="flex flex-wrap items-center gap-2">
@@ -23,7 +32,7 @@
             <h1 class="text-2xl font-semibold text-gray-900">Focused review</h1>
             <p class="text-sm text-gray-600">Shortcuts: Space/Enter = Reveal/Good, 1-4 = Again/Hard/Good/Easy, Ctrl+Enter to reveal while typing.</p>
         </div>
-        <div class="grid gap-3 rounded border bg-gray-50 p-4 text-center md:grid-cols-3">
+        <div class="grid grid-cols-3 gap-3 rounded border bg-gray-50 p-4 text-center">
             <div>
                 <h2 class="text-xs uppercase tracking-wide text-gray-500">New</h2>
                 <p class="mt-1 text-2xl font-semibold text-indigo-600">{{ summary.new_count }}</p>
@@ -43,14 +52,10 @@
                 <span id="session-progress-label">0%</span>
             </div>
             <div class="h-2 w-full rounded-full bg-gray-200 overflow-hidden">
-                <div id="session-progress-bar" class="h-2 rounded-full bg-indigo-500 transition-all duration-300" style="width: 0%;"></div>
+                <div id="session-progress-bar" class="h-2 rounded-full bg-indigo-500 motion-safe:transition-all motion-safe:duration-300" style="width: 0%;"></div>
             </div>
         </div>
     </header>
-
-    <div aria-live="polite" hx-get="{% url 'review:goal' %}" hx-trigger="study-goal-changed from:body">
-        {% include 'core/review/partials/goal.html' with compact_goal=True %}
-    </div>
 
     <section class="rounded border bg-white p-4 sm:p-6 shadow-sm min-h-[60vh]" id="review-shell"
              data-total="{{ summary.new_count|add:summary.due_count }}">

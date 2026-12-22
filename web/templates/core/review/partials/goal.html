@@ -1,5 +1,23 @@
+{% load static %}
 <section class="study-goal{% if compact_goal %} study-goal-compact{% endif %}{% if goal.completed %} study-goal-complete{% endif %}"
-         aria-labelledby="study-goal-title"{% if goal.completed %} data-goal-user="{{ request.user.pk }}" data-goal-celebration="{{ goal.date|date:'Y-m-d' }}"{% endif %}>
+         aria-labelledby="study-goal-title" data-goal-day="{{ goal.date|date:'Y-m-d' }}"
+         {% if goal.completed %}data-goal-user="{{ request.user.pk }}" data-goal-celebration="{{ goal.date|date:'Y-m-d' }}"{% endif %}>
+    <div class="raven-scene" aria-hidden="true">
+        {% if goal.completed %}
+            <span class="raven-star raven-star-top"></span>
+            <span class="raven-star raven-star-side"></span>
+            <span class="raven-star raven-star-low"></span>
+            {% if compact_goal %}
+                <picture>
+                    <source media="(prefers-reduced-motion: no-preference)" srcset="{% static 'core/raven-anticipating.webp' %}">
+                    <img class="raven raven-anticipation" src="{% static 'core/raven-celebrating.webp' %}" alt="" width="384" height="384">
+                </picture>
+            {% endif %}
+        {% endif %}
+        <img class="raven raven-pose"
+             src="{% if goal.completed %}{% static 'core/raven-celebrating.webp' %}{% else %}{% static 'core/raven-normal.webp' %}{% endif %}"
+             alt="" width="384" height="384">
+    </div>
     <div class="study-goal-content">
         <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <h2 id="study-goal-title" class="text-base font-semibold">Daily study goal</h2>
@@ -9,23 +27,32 @@
                 </span>
             {% endif %}
         </div>
+        <p class="study-goal-message">
+            {% if not goal.target %}Ready to set a daily goal?
+            {% elif goal.completed %}<strong>Goal reached!</strong>
+            {% elif not goal.reviewed %}Ready for a fresh start?
+            {% elif goal.remaining == 1 %}One card to go!
+            {% elif goal.remaining <= 3 %}Almost there.
+            {% elif goal.halfway %}Halfway there!
+            {% else %}Good start. Keep going!{% endif %}
+        </p>
         {% if goal.target %}
             <p id="study-goal-count" class="study-goal-count">{{ goal.reviewed }} of {{ goal.target }} cards reviewed</p>
             <progress aria-labelledby="study-goal-count" max="{{ goal.target }}" value="{{ goal.reviewed }}"></progress>
-            <p class="study-goal-meta">{% if goal.completed %}<strong>Goal reached!</strong>{% else %}{{ goal.remaining }} card{{ goal.remaining|pluralize }} to go{% endif %}</p>
         {% else %}
             <p class="study-goal-count">{{ goal.reviewed }} card{{ goal.reviewed|pluralize }} reviewed today</p>
             <a class="study-goal-link" href="{% url 'settings:detail' %}#daily-goal">Set a daily goal</a>
         {% endif %}
     </div>
-    <div class="raven-scene" aria-hidden="true">
-        <span class="raven-star raven-star-top"></span>
-        <span class="raven-star raven-star-side"></span>
-        <span class="raven">
-            <span class="raven-tail"></span><span class="raven-body"></span>
-            <span class="raven-wing"></span><span class="raven-beak"></span>
-            <span class="raven-head"></span><span class="raven-eye"></span>
-            <span class="raven-feet"></span>
-        </span>
-    </div>
+    {% if dashboard_goal %}
+        <div class="study-goal-action">
+            {% url 'review:study' as base_study_url %}
+            {% if active_study_set %}
+                {% include 'core/review/partials/start_preset.html' with study_set=active_study_set start_label='Study now' %}
+            {% else %}
+                <a href="{{ base_study_url }}{% if active_deck %}?deck_id={{ active_deck.id }}{% elif active_scope.tag_value %}?tag={{ active_scope.tag_value|urlencode }}{% endif %}"
+                   class="inline-flex rounded-lg bg-indigo-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-800">Study now</a>
+            {% endif %}
+        </div>
+    {% endif %}
 </section>

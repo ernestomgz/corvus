@@ -22,6 +22,10 @@ class GoalProgress:
     def remaining(self):
         return max(0, (self.target or 0) - self.reviewed)
 
+    @property
+    def halfway(self):
+        return self.target is not None and 2 * self.reviewed >= self.target
+
 
 def goal_history(user, through):
     return list(StudyGoalChange.objects.filter(user=user, effective_on__lte=through)

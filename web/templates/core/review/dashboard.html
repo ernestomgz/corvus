@@ -1,13 +1,14 @@
 {% extends 'base.html' %}
-{% load study_sets static %}
+{% load study_sets %}
 {% block title %}Dashboard | Corvus{% endblock %}
-{% block extra_head %}<script src="{% static 'core/study_goal.js' %}" defer></script>{% endblock %}
 {% block content %}
 <div class="mx-auto max-w-4xl space-y-6">
+    <h1 class="sr-only">Dashboard</h1>
+    {% include 'core/review/partials/goal.html' with dashboard_goal=True %}
+
     <header class="rounded border bg-white p-6 shadow space-y-4">
-        <div class="flex flex-wrap items-start justify-between gap-4">
         <div class="space-y-2">
-            <h1 class="text-2xl font-semibold text-gray-900">Dashboard</h1>
+            <h2 class="text-lg font-semibold text-gray-900">Study focus</h2>
             <p class="text-sm text-gray-600">
                 {% if active_study_set %}
                     Working from <strong>{{ active_study_set.name }}</strong>
@@ -24,14 +25,6 @@
                     Reviewing across all decks.
                 {% endif %}
             </p>
-        </div>
-        {% url 'review:study' as base_study_url %}
-        {% if active_study_set %}
-            {% include 'core/review/partials/start_preset.html' with study_set=active_study_set start_label='Study now' %}
-        {% else %}
-            <a href="{{ base_study_url }}{% if active_deck %}?deck_id={{ active_deck.id }}{% elif active_scope.tag_value %}?tag={{ active_scope.tag_value|urlencode }}{% endif %}"
-               class="rounded-lg bg-indigo-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-800">Study now</a>
-        {% endif %}
         </div>
         <details class="rounded border border-dashed px-4 py-3 text-sm text-gray-600 bg-gray-50/60">
             <summary class="cursor-pointer text-sm font-semibold text-gray-700">Change focus</summary>
@@ -68,8 +61,6 @@
         </details>
     </header>
 
-    {% include 'core/review/partials/goal.html' %}
-
     <section class="grid grid-cols-3 gap-3 rounded border bg-white px-3 py-5 text-center shadow sm:gap-4 sm:p-6">
         <div>
             <h2 class="text-sm uppercase tracking-wide text-gray-500">New</h2>
@@ -99,7 +90,7 @@
             <p class="text-sm text-gray-600" id="heatmap-status" role="status">Loading calendar…</p>
         </div>
         <p class="text-sm text-gray-500">Activity from past reviews and upcoming due cards.</p>
-        <p id="heatmap-keys" class="sr-only">Use the arrow keys to move between days. Press Enter for day details.</p>
+        <p id="heatmap-keys" class="sr-only">Move one day with Up or Down, or one week with Left or Right. Press Enter for day details.</p>
         <div id="study-heatmap" class="heatmap-grid" data-heatmap-summary-url="{% url 'api:analytics-heatmap' %}" data-heatmap-day-url-template="{% url 'api:analytics-heatmap-day' 'DATE_PLACEHOLDER' %}"></div>
         <div class="heatmap-legend flex-wrap text-xs text-gray-600">
             <span>Less</span>
@@ -124,9 +115,16 @@
 </dialog>
 
 <style>
-    .heatmap-grid { position: relative; display: flex; gap: 6px; align-items: stretch; overflow-x: auto; padding: 5px; flex-wrap: nowrap; max-width: 100%; }
-    .heatmap-column { display: grid; grid-template-rows: repeat(7, 14px); gap: 4px; min-width: 16px; }
-    .heatmap-cell { width: 14px; height: 14px; border-radius: 3px; background-color: #e5e7eb; cursor: pointer; }
+    .heatmap-grid {
+        --heatmap-week-width: 12px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--heatmap-week-width)), 1fr));
+        gap: 12px 3px;
+        padding: 4px;
+    }
+    .heatmap-column { display: grid; gap: 3px; min-width: 0; }
+    .heatmap-cell { width: 100%; aspect-ratio: 1; border-radius: 3px; background-color: #e5e7eb; cursor: pointer; }
+    .heatmap-cell-empty { visibility: hidden; }
     .heatmap-cell.level-0 { background-color: #e5e7eb; }
     .heatmap-cell.level-1 { background-color: #c6e48b; }
     .heatmap-cell.level-2 { background-color: #7bc96f; }
@@ -143,11 +141,9 @@
     .heatmap-cell:focus-visible { outline-offset: 1px; }
     #heatmap-modal { width: min(32rem, calc(100% - 2rem)); }
     #heatmap-modal::backdrop { background: rgb(15 23 42 / .55); }
-    .heatmap-tooltip { position: absolute; z-index: 50; background-color: #ffffff; border: 1px solid #d1d5db; border-radius: 6px; padding: 6px 10px; font-size: 12px; color: #374151; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.15); pointer-events: none; opacity: 0; transition: opacity 0.1s ease-in-out; }
+    .heatmap-tooltip { position: fixed; max-width: calc(100vw - 16px); z-index: 50; background-color: #ffffff; border: 1px solid #d1d5db; border-radius: 6px; padding: 6px 10px; font-size: 12px; color: #374151; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.15); pointer-events: none; opacity: 0; transition: opacity 0.1s ease-in-out; }
     @media (max-width: 640px) {
-        .heatmap-grid { gap: 4px; padding-bottom: 6px; }
-        .heatmap-column { grid-template-rows: repeat(7, 20px); gap: 3px; min-width: 20px; }
-        .heatmap-cell { width: 20px; height: 20px; }
+        .heatmap-grid { --heatmap-week-width: 20px; }
     }
 </style>
 <script>
@@ -209,9 +205,13 @@
                 <div>${day.due} due</div>
                 <div>${describeGoal(day)}</div>
             `;
-            tooltip.style.left = `${window.scrollX + cellRect.left + cellRect.width + 8}px`;
-            tooltip.style.top = `${window.scrollY + cellRect.top - cellRect.height}px`;
             tooltip.classList.remove('hidden');
+            tooltip.style.left = '8px';
+            const viewportWidth = document.documentElement.clientWidth;
+            const left = Math.max(8, Math.min(cellRect.right + 8, viewportWidth - tooltip.offsetWidth - 8));
+            const top = Math.max(8, Math.min(cellRect.top, window.innerHeight - tooltip.offsetHeight - 8));
+            tooltip.style.left = `${left}px`;
+            tooltip.style.top = `${top}px`;
             tooltip.style.opacity = '1';
         };
 
@@ -321,7 +321,6 @@
             if (active < 0) active = 0;
             if (buttons[active]) {
                 buttons[active].tabIndex = 0;
-                grid.scrollLeft = buttons[active].offsetLeft - grid.clientWidth / 2;
             }
             buttons.forEach((button, index) => {
                 button.addEventListener('focus', () => {

@@ -31,15 +31,19 @@ def test_distinct_cards_count_across_scopes_and_undo(client, deck_factory, card_
     client.force_login(user)
 
     dashboard = reverse('review:dashboard')
-    assert b'Set a daily goal' in client.get(dashboard).content
+    initial = client.get(dashboard).content
+    assert b'Set a daily goal' in initial
+    assert b'raven-normal.webp' in initial
     assert save_goal(client, 2).status_code == 302
     assert client.post(reverse('api:review-grade'), {'card_id': str(first.id), 'rating': 0},
                        content_type='application/json').status_code == 200
     grade = reverse('review:grade')
     undo = reverse('review:undo')
     refresh = reverse('review:goal')
-    assert client.post(grade, {'card_id': first.id, 'rating': 2})['HX-Trigger-After-Swap'] == 'study-goal-changed'
-    assert b'1 of 2 cards reviewed' in client.get(refresh).content
+    assert client.post(grade, {'card_id': first.id, 'rating': 2})['HX-Trigger-After-Swap'] == 'study-goal-rated'
+    intermediate = client.get(refresh).content
+    assert b'1 of 2 cards reviewed' in intermediate
+    assert b'One card to go!' in intermediate
     assert client.post(undo)['HX-Trigger-After-Swap'] == 'study-goal-changed'
     assert b'1 of 2 cards reviewed' in client.get(refresh).content
 
@@ -47,6 +51,8 @@ def test_distinct_cards_count_across_scopes_and_undo(client, deck_factory, card_
     result = client.get(refresh)
     assert b'2 of 2 cards reviewed' in result.content
     assert b'Goal reached!' in result.content
+    assert b'raven-anticipating.webp' in result.content
+    assert b'raven-celebrating.webp' in result.content
     assert b'1-day goal streak' in result.content
     client.post(undo)
     assert b'1 of 2 cards reviewed' in client.get(refresh).content

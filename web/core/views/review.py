@@ -351,7 +351,7 @@ def review_grade(request: HttpRequest) -> HttpResponse:
         },
     )
     response = review_next(request)
-    response['HX-Trigger-After-Swap'] = 'study-goal-changed'
+    response['HX-Trigger-After-Swap'] = 'study-goal-rated'
     return response
 
 

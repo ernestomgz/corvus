@@ -1,0 +1,31 @@
+<section class="study-goal{% if compact_goal %} study-goal-compact{% endif %}{% if goal.completed %} study-goal-complete{% endif %}"
+         aria-labelledby="study-goal-title"{% if goal.completed %} data-goal-user="{{ request.user.pk }}" data-goal-celebration="{{ goal.date|date:'Y-m-d' }}"{% endif %}>
+    <div class="study-goal-content">
+        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <h2 id="study-goal-title" class="text-base font-semibold">Daily study goal</h2>
+            {% if goal.target %}
+                <span class="study-goal-streak">
+                    <span aria-hidden="true">🔥</span> {{ goal.streak }}-day goal streak
+                </span>
+            {% endif %}
+        </div>
+        {% if goal.target %}
+            <p id="study-goal-count" class="study-goal-count">{{ goal.reviewed }} of {{ goal.target }} cards reviewed</p>
+            <progress aria-labelledby="study-goal-count" max="{{ goal.target }}" value="{{ goal.reviewed }}"></progress>
+            <p class="study-goal-meta">{% if goal.completed %}<strong>Goal reached!</strong>{% else %}{{ goal.remaining }} card{{ goal.remaining|pluralize }} to go{% endif %}</p>
+        {% else %}
+            <p class="study-goal-count">{{ goal.reviewed }} card{{ goal.reviewed|pluralize }} reviewed today</p>
+            <a class="study-goal-link" href="{% url 'settings:detail' %}#daily-goal">Set a daily goal</a>
+        {% endif %}
+    </div>
+    <div class="raven-scene" aria-hidden="true">
+        <span class="raven-star raven-star-top"></span>
+        <span class="raven-star raven-star-side"></span>
+        <span class="raven">
+            <span class="raven-tail"></span><span class="raven-body"></span>
+            <span class="raven-wing"></span><span class="raven-beak"></span>
+            <span class="raven-head"></span><span class="raven-eye"></span>
+            <span class="raven-feet"></span>
+        </span>
+    </div>
+</section>

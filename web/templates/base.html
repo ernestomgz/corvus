@@ -9,6 +9,7 @@
     <script src="{% static 'vendor/htmx/dist/htmx.min.js' %}" defer></script>
     <script src="{% static 'core/mathjax.js' %}" defer></script>
     <script src="{% static 'vendor/mathjax/es5/tex-mml-chtml.js' %}" defer></script>
+    {% block extra_head %}{% endblock %}
 </head>
 <body class="bg-gray-50 text-gray-900 min-h-screen flex flex-col">
     <header class="bg-white shadow p-4 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">

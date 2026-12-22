@@ -20,6 +20,25 @@
             </div>
         {% endif %}
 
+        <section id="daily-goal" class="space-y-4 rounded-xl border border-slate-300 bg-white p-5 shadow-sm" aria-labelledby="daily-goal-title">
+            <div class="space-y-1">
+                <h2 id="daily-goal-title" class="text-lg font-semibold text-slate-900">Daily study goal</h2>
+                <p class="text-sm text-slate-700">Each card you rate counts once per study day, across all decks.</p>
+            </div>
+            <div class="space-y-2">
+                <div class="text-sm font-semibold text-slate-900">{{ form.daily_study_goal.label_tag }}</div>
+                {{ form.daily_study_goal }}
+                <p id="daily-goal-help" class="text-sm text-slate-700">Leave blank to turn off your goal. Your first goal starts today. Changes start at the next {{ goal_reset_at|date:'H:i T' }} reset.</p>
+                {% for error in form.daily_study_goal.errors %}<p class="text-sm text-red-700">{{ error }}</p>{% endfor %}
+                {% if pending_goal_change %}
+                    <p class="text-sm font-medium text-indigo-900">
+                        {% if active_goal %}Your goal is {{ active_goal }} card{{ active_goal|pluralize }} today.{% else %}You have no goal today.{% endif %}
+                        The saved change starts next study day.
+                    </p>
+                {% endif %}
+            </div>
+        </section>
+
         <section class="rounded border bg-white p-5 shadow space-y-4">
             <h2 class="text-lg font-semibold text-gray-800">Defaults</h2>
             <div class="grid gap-4 md:grid-cols-2">
@@ -38,7 +57,7 @@
                 <div>
                     {{ form.new_card_daily_limit.label_tag }}
                     {{ form.new_card_daily_limit }}
-                    <p class="mt-1 text-xs text-gray-500">New cards across all decks each study day.</p>
+                    <p class="mt-1 text-xs text-gray-600">Controls how many new cards the scheduler offers across all decks each study day.</p>
                     {% for error in form.new_card_daily_limit.errors %}<p class="text-xs text-red-600">{{ error }}</p>{% endfor %}
                 </div>
                 <div>

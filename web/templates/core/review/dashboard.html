@@ -1,11 +1,12 @@
 {% extends 'base.html' %}
-{% load study_sets %}
+{% load study_sets static %}
 {% block title %}Dashboard | Corvus{% endblock %}
+{% block extra_head %}<script src="{% static 'core/study_goal.js' %}" defer></script>{% endblock %}
 {% block content %}
 <div class="mx-auto max-w-4xl space-y-6">
     <header class="rounded border bg-white p-6 shadow space-y-4">
+        <div class="flex flex-wrap items-start justify-between gap-4">
         <div class="space-y-2">
-            <p class="text-xs uppercase tracking-wide text-gray-499">Daily focus</p>
             <h1 class="text-2xl font-semibold text-gray-900">Dashboard</h1>
             <p class="text-sm text-gray-600">
                 {% if active_study_set %}
@@ -20,9 +21,17 @@
                 {% elif active_deck %}
                     Studying deck <strong>{{ active_deck.full_path }}</strong>
                 {% else %}
-                    Reviewing across all decks. Keep a steady pace and return here when you have time.
+                    Reviewing across all decks.
                 {% endif %}
             </p>
+        </div>
+        {% url 'review:study' as base_study_url %}
+        {% if active_study_set %}
+            {% include 'core/review/partials/start_preset.html' with study_set=active_study_set start_label='Study now' %}
+        {% else %}
+            <a href="{{ base_study_url }}{% if active_deck %}?deck_id={{ active_deck.id }}{% elif active_scope.tag_value %}?tag={{ active_scope.tag_value|urlencode }}{% endif %}"
+               class="rounded-lg bg-indigo-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-800">Study now</a>
+        {% endif %}
         </div>
         <details class="rounded border border-dashed px-4 py-3 text-sm text-gray-600 bg-gray-50/60">
             <summary class="cursor-pointer text-sm font-semibold text-gray-700">Change focus</summary>
@@ -59,7 +68,9 @@
         </details>
     </header>
 
-    <section class="grid gap-4 rounded border bg-white p-6 text-center shadow md:grid-cols-3">
+    {% include 'core/review/partials/goal.html' %}
+
+    <section class="grid grid-cols-3 gap-3 rounded border bg-white px-3 py-5 text-center shadow sm:gap-4 sm:p-6">
         <div>
             <h2 class="text-sm uppercase tracking-wide text-gray-500">New</h2>
             <p class="mt-2 text-3xl font-semibold text-indigo-600">{{ summary.new_count }}</p>
@@ -74,43 +85,23 @@
         </div>
     </section>
 
-    <section class="flex flex-wrap items-center justify-between gap-3 rounded border bg-white p-6 shadow">
-        <div class="space-y-1">
-            <h2 class="text-lg font-semibold text-gray-800">Ready to study?</h2>
-            <p class="text-sm text-gray-600">Launch the focused review session in a dedicated page.</p>
-        </div>
-        {% url 'review:study' as base_study_url %}
-        {% if active_deck %}
-            {% with study_url=base_study_url|add:'?deck_id='|add:active_deck.id %}
-                <a href="{{ study_url }}" class="rounded bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Study now</a>
-            {% endwith %}
-        {% elif active_study_set %}
-            {% include 'core/review/partials/start_preset.html' with study_set=active_study_set start_label='Study now' %}
-        {% elif active_scope and active_scope.tag_value %}
-            {% with study_url=base_study_url|add:'?tag='|add:active_scope.tag_value|urlencode %}
-                <a href="{{ study_url }}" class="rounded bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Study now</a>
-            {% endwith %}
-        {% else %}
-            <a href="{{ base_study_url }}" class="rounded bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Study now</a>
-        {% endif %}
-    </section>
-
     <section class="rounded border bg-white p-6 shadow space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-3">
                 <h2 class="text-lg font-semibold text-gray-700">Study Heatmap</h2>
                 <label for="heatmap-year" class="text-xs uppercase tracking-wide text-gray-500">Year</label>
-                <select id="heatmap-year" data-user-selected="{{ user_selected_year|yesno:'true,false' }}" class="rounded border border-gray-300 px-2 py-1 text-sm text-gray-700">
+                <select id="heatmap-year" class="rounded border border-gray-300 px-2 py-1 text-sm text-gray-700">
                     {% for year in heatmap_years %}
                         <option value="{{ year }}" {% if year == selected_year %}selected{% endif %}>{{ year }}</option>
                     {% endfor %}
                 </select>
             </div>
-            <div class="text-sm text-gray-500" id="heatmap-streak">Loading streak...</div>
+            <p class="text-sm text-gray-600" id="heatmap-status" role="status">Loading calendar…</p>
         </div>
         <p class="text-sm text-gray-500">Activity from past reviews and upcoming due cards.</p>
+        <p id="heatmap-keys" class="sr-only">Use the arrow keys to move between days. Press Enter for day details.</p>
         <div id="study-heatmap" class="heatmap-grid" data-heatmap-summary-url="{% url 'api:analytics-heatmap' %}" data-heatmap-day-url-template="{% url 'api:analytics-heatmap-day' 'DATE_PLACEHOLDER' %}"></div>
-        <div class="heatmap-legend text-xs text-gray-500">
+        <div class="heatmap-legend flex-wrap text-xs text-gray-600">
             <span>Less</span>
             <div class="heatmap-legend-cell level-0"></div>
             <div class="heatmap-legend-cell level-1"></div>
@@ -118,25 +109,24 @@
             <div class="heatmap-legend-cell level-3"></div>
             <div class="heatmap-legend-cell level-4"></div>
             <span>More</span>
+            <span class="heatmap-legend-cell goal-met ml-3" aria-hidden="true">✓</span>
+            <span>Goal reached</span>
         </div>
     </section>
 </div>
 
-<div id="heatmap-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-gray-900/40 p-4">
-    <div class="max-w-lg w-full rounded bg-white shadow-lg">
+<dialog id="heatmap-modal" aria-labelledby="heatmap-modal-title" class="rounded-lg bg-white shadow-lg">
         <div class="flex items-center justify-between border-b px-4 py-2">
             <h3 class="text-lg font-semibold" id="heatmap-modal-title"></h3>
-            <button type="button" class="text-gray-500 hover:text-gray-700" data-modal-close>&times;</button>
+            <form method="dialog"><button class="rounded px-2 py-1 text-2xl leading-none text-gray-700" aria-label="Close day details" autofocus>&times;</button></form>
         </div>
-        <div class="max-h-96 overflow-y-auto p-4 space-y-4" id="heatmap-modal-body"></div>
-    </div>
-</div>
+        <div class="max-h-96 overflow-y-auto p-4 space-y-4" id="heatmap-modal-body" aria-live="polite"></div>
+</dialog>
 
 <style>
-    .heatmap-grid { display: flex; gap: 6px; align-items: stretch; overflow-x: auto; padding-bottom: 4px; flex-wrap: nowrap; max-width: 100%; }
+    .heatmap-grid { position: relative; display: flex; gap: 6px; align-items: stretch; overflow-x: auto; padding: 5px; flex-wrap: nowrap; max-width: 100%; }
     .heatmap-column { display: grid; grid-template-rows: repeat(7, 14px); gap: 4px; min-width: 16px; }
-    .heatmap-cell { width: 14px; height: 14px; border-radius: 3px; background-color: #e5e7eb; cursor: pointer; transition: transform 0.1s ease-in-out; }
-    .heatmap-cell:hover { transform: scale(1.1); }
+    .heatmap-cell { width: 14px; height: 14px; border-radius: 3px; background-color: #e5e7eb; cursor: pointer; }
     .heatmap-cell.level-0 { background-color: #e5e7eb; }
     .heatmap-cell.level-1 { background-color: #c6e48b; }
     .heatmap-cell.level-2 { background-color: #7bc96f; }
@@ -149,12 +139,15 @@
     .heatmap-legend-cell.level-2 { background-color: #7bc96f; }
     .heatmap-legend-cell.level-3 { background-color: #239a3b; }
     .heatmap-legend-cell.level-4 { background-color: #196127; }
+    .heatmap-grid .goal-met, .heatmap-legend .goal-met { background: #4338ca; color: white; text-align: center; font: bold 10px/1 system-ui; display: grid; place-items: center; }
+    .heatmap-cell:focus-visible { outline-offset: 1px; }
+    #heatmap-modal { width: min(32rem, calc(100% - 2rem)); }
+    #heatmap-modal::backdrop { background: rgb(15 23 42 / .55); }
     .heatmap-tooltip { position: absolute; z-index: 50; background-color: #ffffff; border: 1px solid #d1d5db; border-radius: 6px; padding: 6px 10px; font-size: 12px; color: #374151; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.15); pointer-events: none; opacity: 0; transition: opacity 0.1s ease-in-out; }
     @media (max-width: 640px) {
         .heatmap-grid { gap: 4px; padding-bottom: 6px; }
-        .heatmap-column { grid-template-rows: repeat(7, 12px); gap: 3px; min-width: 12px; }
-        .heatmap-cell { width: 12px; height: 12px; border-radius: 2px; }
-        .heatmap-legend-cell { width: 12px; height: 12px; }
+        .heatmap-column { grid-template-rows: repeat(7, 20px); gap: 3px; min-width: 20px; }
+        .heatmap-cell { width: 20px; height: 20px; }
     }
 </style>
 <script>
@@ -165,28 +158,9 @@
         }
         const summaryUrl = grid.dataset.heatmapSummaryUrl;
         const dayTemplate = grid.dataset.heatmapDayUrlTemplate;
-        const streakEl = document.getElementById('heatmap-streak');
+        const status = document.getElementById('heatmap-status');
         const yearSelect = document.getElementById('heatmap-year');
         const yearField = document.querySelector('form [name="year"]');
-        const userSelectedYear = yearSelect ? yearSelect.dataset.userSelected === 'true' : false;
-        const currentYearValue = new Date().getFullYear().toString();
-
-        if (yearSelect) {
-            const hasCurrentYear = Array.from(yearSelect.options || []).some((option) => option.value === currentYearValue);
-            if (!hasCurrentYear) {
-                const option = document.createElement('option');
-                option.value = currentYearValue;
-                option.textContent = currentYearValue;
-                yearSelect.insertBefore(option, yearSelect.firstChild);
-            }
-            if (!userSelectedYear) {
-                yearSelect.value = currentYearValue;
-                if (yearField) {
-                    yearField.value = currentYearValue;
-                }
-            }
-        }
-
         const tooltip = document.createElement('div');
         tooltip.className = 'heatmap-tooltip hidden';
         document.body.appendChild(tooltip);
@@ -194,17 +168,16 @@
         const modal = document.getElementById('heatmap-modal');
         const modalTitle = document.getElementById('heatmap-modal-title');
         const modalBody = document.getElementById('heatmap-modal-body');
-        const closeButtons = modal ? modal.querySelectorAll('[data-modal-close]') : [];
-        const closeModal = () => {
-            modal.classList.add('hidden');
-            modalBody.innerHTML = '';
-        };
-        closeButtons.forEach((btn) => btn.addEventListener('click', closeModal));
-        document.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape') {
-                closeModal();
-            }
+        let dayRequest;
+        modal.addEventListener('close', () => {
+            dayRequest?.abort();
         });
+
+        const describeGoal = (day) => {
+            if (day.goal_target === null) return '';
+            const progress = `${day.cards_reviewed} of ${day.goal_target} cards reviewed`;
+            return day.goal_met ? `Goal reached. ${progress}` : progress;
+        };
 
         const levelForCount = (count) => {
             if (!count) {
@@ -228,12 +201,13 @@
         };
 
         const showTooltip = (event, day) => {
-            const cellRect = event.target.getBoundingClientRect();
+            const cellRect = event.currentTarget.getBoundingClientRect();
             const dateObj = new Date(day.date + 'T00:00:00');
             tooltip.innerHTML = `
                 <div class="font-semibold">${dateObj.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</div>
                 <div>${day.reviewed} review${day.reviewed === 1 ? '' : 's'}</div>
                 <div>${day.due} due</div>
+                <div>${describeGoal(day)}</div>
             `;
             tooltip.style.left = `${window.scrollX + cellRect.left + cellRect.width + 8}px`;
             tooltip.style.top = `${window.scrollY + cellRect.top - cellRect.height}px`;
@@ -241,13 +215,22 @@
             tooltip.style.opacity = '1';
         };
 
+        const textElement = (tag, className, value) => {
+            const element = document.createElement(tag);
+            element.className = className;
+            element.textContent = value;
+            return element;
+        };
+
         const openDay = (day) => {
             const url = dayTemplate.replace('DATE_PLACEHOLDER', day.date);
-            modal.classList.remove('hidden');
+            hideTooltip();
             const dateObj = new Date(day.date + 'T00:00:00');
             modalTitle.textContent = dateObj.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
             modalBody.innerHTML = '<p class="text-sm text-gray-500">Loading...</p>';
-            fetch(url)
+            modal.showModal();
+            dayRequest = new AbortController();
+            fetch(url, { signal: dayRequest.signal })
                 .then((response) => {
                     if (!response.ok) {
                         throw new Error('Failed');
@@ -262,11 +245,11 @@
                             row.className = 'rounded border border-gray-200 bg-gray-50 px-3 py-2';
                             const front = item.front_md || '';
                             const excerpt = front.length > 120 ? `${front.slice(0, 117)}...` : front;
-                            row.innerHTML = `
-                                <div class="text-xs uppercase tracking-wide text-gray-500">Review - ${item.deck}</div>
-                                <div class="text-sm text-gray-800">${excerpt.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
-                                <div class="text-xs text-gray-500">Rating: ${item.rating} - ${new Date(item.reviewed_at).toLocaleTimeString()}</div>
-                            `;
+                            row.append(
+                                textElement('div', 'text-xs text-gray-600', item.deck),
+                                textElement('div', 'text-sm text-gray-800', excerpt),
+                                textElement('div', 'text-xs text-gray-600', `Rating: ${item.rating} · ${new Date(item.reviewed_at).toLocaleTimeString()}`),
+                            );
                             return row;
                         });
                         const container = document.createElement('div');
@@ -278,11 +261,12 @@
                         const listItems = payload.due.map((item) => {
                             const row = document.createElement('div');
                             row.className = 'rounded border border-indigo-100 bg-indigo-50 px-3 py-2';
-                            row.innerHTML = `
-                                <div class="text-xs uppercase tracking-wide text-indigo-500">Due - ${item.deck}</div>
-                                <div class="text-xs text-indigo-600">Queue: ${item.queue_status}</div>
-                                ${item.due_at ? `<div class=\"text-xs text-indigo-500\">Due at ${new Date(item.due_at).toLocaleTimeString()}</div>` : ''}
-                            `;
+                            row.append(
+                                textElement('div', 'text-xs text-indigo-800', item.deck),
+                                textElement('div', 'text-xs text-indigo-800', `Queue: ${item.queue_status}`),
+                            );
+                            if (item.due_at) row.append(textElement('div', 'text-xs text-indigo-800',
+                                `Due at ${new Date(item.due_at).toLocaleTimeString()}`));
                             return row;
                         });
                         const container = document.createElement('div');
@@ -290,14 +274,13 @@
                         listItems.forEach((el) => container.appendChild(el));
                         fragments.push(container);
                     }
-                    if (!fragments.length) {
-                        modalBody.innerHTML = '<p class="text-sm text-gray-500">No cards reviewed or due on this day.</p>';
-                    } else {
-                        modalBody.innerHTML = '';
-                        fragments.forEach((fragment) => modalBody.appendChild(fragment));
-                    }
+                    if (!fragments.length) fragments.push(textElement('p', 'text-sm text-gray-600', 'No cards reviewed or due on this day.'));
+                    const goal = describeGoal(payload);
+                    if (goal) fragments.unshift(textElement('p', 'text-sm font-semibold text-indigo-900', goal));
+                    modalBody.replaceChildren(...fragments);
                 })
-                .catch(() => {
+                .catch((error) => {
+                    if (error.name === 'AbortError') return;
                     modalBody.innerHTML = '<p class="text-sm text-red-600">Unable to load day details.</p>';
                 });
         };
@@ -313,19 +296,46 @@
                 columns.push(column);
                 grid.appendChild(column);
             }
-            days.forEach((day, index) => {
+            const buttons = days.map((day, index) => {
                 const weekIndex = Math.floor(index / 7);
                 const column = columns[weekIndex] || columns[columns.length - 1];
                 if (!column) {
                     return;
                 }
-                const cell = document.createElement('div');
+                const cell = document.createElement('button');
+                cell.type = 'button';
                 const level = levelForCount(day.reviewed || 0);
-                cell.className = `heatmap-cell level-${level}${day.due ? ' has-due' : ''}`;
+                cell.className = `heatmap-cell level-${level}${day.due ? ' has-due' : ''}${day.goal_met ? ' goal-met' : ''}`;
+                cell.tabIndex = -1;
+                cell.textContent = day.goal_met ? '✓' : '';
+                cell.setAttribute('aria-label', [day.date, `${day.reviewed} reviews`, `${day.due} due`, describeGoal(day)].filter(Boolean).join('. '));
+                cell.setAttribute('aria-describedby', 'heatmap-keys');
+                if (day.date === data.today) cell.setAttribute('aria-current', 'date');
                 column.appendChild(cell);
                 cell.addEventListener('mouseenter', (event) => showTooltip(event, day));
                 cell.addEventListener('mouseleave', hideTooltip);
                 cell.addEventListener('click', () => openDay(day));
+                return cell;
+            });
+            let active = buttons.findIndex((button) => button.hasAttribute('aria-current'));
+            if (active < 0) active = 0;
+            if (buttons[active]) {
+                buttons[active].tabIndex = 0;
+                grid.scrollLeft = buttons[active].offsetLeft - grid.clientWidth / 2;
+            }
+            buttons.forEach((button, index) => {
+                button.addEventListener('focus', () => {
+                    buttons[active].tabIndex = -1;
+                    active = index;
+                    button.tabIndex = 0;
+                });
+                button.addEventListener('keydown', (event) => {
+                    const steps = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 };
+                    const step = steps[event.key];
+                    if (!step) return;
+                    event.preventDefault();
+                    buttons[Math.max(0, Math.min(buttons.length - 1, index + step))].focus();
+                });
             });
             columns.forEach((column) => {
                 while (column.children.length < 7) {
@@ -334,8 +344,6 @@
                     column.appendChild(filler);
                 }
             });
-            document.addEventListener('scroll', hideTooltip, true);
-            grid.addEventListener('mouseleave', hideTooltip);
         };
 
         const buildSummaryUrl = () => {
@@ -363,26 +371,23 @@
                 })
                 .then((data) => {
                     renderHeatmap(data);
-                    if (streakEl) {
-                        streakEl.textContent = `Current streak: ${data.current_streak} day${data.current_streak === 1 ? '' : 's'} - Longest: ${data.longest_streak}`;
-                    }
+                    status.textContent = '';
                 })
                 .catch(() => {
-                    if (streakEl) {
-                        streakEl.textContent = 'Unable to load heatmap data.';
-                    }
+                    status.textContent = 'Unable to load calendar data.';
                 });
         };
 
         if (yearSelect) {
             yearSelect.addEventListener('change', () => {
-                yearSelect.dataset.userSelected = 'true';
                 if (yearField) {
                     yearField.value = yearSelect.value;
                 }
                 fetchSummary();
             });
         }
+        document.addEventListener('scroll', hideTooltip, true);
+        grid.addEventListener('mouseleave', hideTooltip);
 
         fetchSummary();
     })();

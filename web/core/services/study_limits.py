@@ -3,8 +3,8 @@ from datetime import datetime, time, timedelta
 from functools import cached_property
 
 from django.contrib.auth import get_user_model
-from django.db.models import Exists, OuterRef, Q
-from django.db.models.functions import Coalesce
+from django.db.models import Case, DateField, Exists, ExpressionWrapper, F, OuterRef, Q, Value, When
+from django.db.models.functions import Coalesce, ExtractHour, TruncDate
 from django.utils import timezone
 
 from ..models import Deck, Review, UserSettings
@@ -19,6 +19,20 @@ def lock_user_study(user):
     get_user_model().objects.select_for_update().values_list('pk', flat=True).get(pk=user.pk)
 
 
+def study_day_start(day, config):
+    return timezone.make_aware(datetime.combine(day, time(hour=config.day_cutoff_hour)))
+
+
+def with_study_date(queryset, timestamp, config):
+    return queryset.alias(local_date=TruncDate(timestamp), local_hour=ExtractHour(timestamp)).annotate(
+        study_date=Case(
+            When(local_hour__lt=config.day_cutoff_hour,
+                 then=ExpressionWrapper(F('local_date') - Value(1), output_field=DateField())),
+            default=F('local_date'),
+        ),
+    )
+
+
 class StudyDay:
     def __init__(self, user, *, now=None, config=None):
         self.user = user
@@ -31,8 +45,9 @@ class StudyDay:
         day = local_now.date()
         if local_now.time() < cutoff:
             day -= timedelta(days=1)
-        start = datetime.combine(day, cutoff, tzinfo=local_now.tzinfo)
-        end = datetime.combine(day + timedelta(days=1), cutoff, tzinfo=local_now.tzinfo)
+        self.date = day
+        start = study_day_start(day, self.config)
+        end = study_day_start(day + timedelta(days=1), self.config)
         self.reviews = Review.objects.filter(user=user, reviewed_at__gte=start, reviewed_at__lt=end, reviewed_at__lte=self.now)
 
     @cached_property

@@ -22,7 +22,8 @@ from ..services.review import (
 )
 from ..services.study_sets import fetch_study_sets_with_summaries
 from ..services.note_sources import normalise_note_type
-from ..services.study_limits import StudyDay, StudyLimitReached, lock_user_study
+from ..services.study_goals import get_goal_progress
+from ..services.study_limits import StudyDay, StudyLimitReached, lock_user_study, with_study_date
 
 REVIEW_HISTORY_SESSION_KEY = 'review_history'
 REVIEW_HISTORY_SCOPE_KEY = 'review_history_scope'
@@ -164,27 +165,22 @@ def _resolve_scope(request: HttpRequest):
 def _build_dashboard_context(request: HttpRequest, *, scope: Optional[StudyScope], deck, study_set):
     decks = Deck.objects.for_user(request.user)
     study_sets, study_set_summaries = fetch_study_sets_with_summaries(request.user)
-    summary = get_today_summary(request.user, scope=scope)
-    current_year = timezone.now().year
+    study_day = StudyDay(request.user)
+    summary = get_today_summary(request.user, scope=scope, study_day=study_day)
+    current_year = study_day.date.year
     selected_year_raw = request.GET.get('year')
     try:
         selected_year = int(selected_year_raw) if selected_year_raw else current_year
     except (TypeError, ValueError):
         selected_year = current_year
-    deck_scope_target = scope.deck_target if scope else None
-    deck_scope_ids = deck_scope_target.descendant_ids() if deck_scope_target else None
     review_years_qs = Review.objects.filter(user=request.user)
     due_years_qs = SchedulingState.objects.filter(card__user=request.user, due_at__isnull=False)
-    if deck_scope_ids:
-        review_years_qs = review_years_qs.filter(card__deck_id__in=deck_scope_ids)
-        due_years_qs = due_years_qs.filter(card__deck_id__in=deck_scope_ids)
-    tag_value = scope.tag_value if scope else None
-    if tag_value:
-        review_years_qs = review_years_qs.filter(card__tags__contains=[tag_value])
-        due_years_qs = due_years_qs.filter(card__tags__contains=[tag_value])
-    review_years = set(review_years_qs.annotate(year=ExtractYear('reviewed_at')).values_list('year', flat=True))
-    due_years = set(due_years_qs.annotate(year=ExtractYear('due_at')).values_list('year', flat=True))
-    available_years = {int(year) for year in review_years.union(due_years) if year is not None}
+    review_years = with_study_date(review_years_qs, 'reviewed_at', study_day.config)
+    due_years = with_study_date(due_years_qs, 'due_at', study_day.config)
+    available_years = set(review_years.order_by().annotate(year=ExtractYear('study_date'))
+                          .values_list('year', flat=True).distinct())
+    available_years.update(due_years.order_by().annotate(year=ExtractYear('study_date'))
+                           .values_list('year', flat=True).distinct())
     available_years.update({current_year, selected_year})
     year_options = sorted(available_years, reverse=True) or [current_year]
     context = {
@@ -194,9 +190,9 @@ def _build_dashboard_context(request: HttpRequest, *, scope: Optional[StudyScope
         'study_sets': study_sets,
         'study_set_summaries': study_set_summaries,
         'summary': summary,
+        'goal': get_goal_progress(request.user, study_day=study_day),
         'heatmap_years': year_options,
         'selected_year': selected_year,
-        'user_selected_year': bool(selected_year_raw),
         'active_scope': scope,
     }
     return context
@@ -221,15 +217,25 @@ def review_dashboard(request: HttpRequest) -> HttpResponse:
 def review_study(request: HttpRequest) -> HttpResponse:
     deck, study_set, scope, pull_ahead = _resolve_scope(request)
     _ensure_history_scope(request, scope)
-    summary = get_today_summary(request.user, scope=scope)
+    study_day = StudyDay(request.user)
+    summary = get_today_summary(request.user, scope=scope, study_day=study_day)
     context = {
         'deck': deck,
         'study_set': study_set,
         'scope': scope,
         'pull_ahead': pull_ahead,
         'summary': summary,
+        'goal': get_goal_progress(request.user, study_day=study_day),
     }
     return render(request, 'core/review/study.html', context)
+
+
+@login_required
+def review_goal(request: HttpRequest) -> HttpResponse:
+    return render(request, 'core/review/partials/goal.html', {
+        'goal': get_goal_progress(request.user),
+        'compact_goal': True,
+    })
 
 
 @login_required
@@ -344,7 +350,9 @@ def review_grade(request: HttpRequest) -> HttpResponse:
             'study_set_id': study_set.id if study_set else None,
         },
     )
-    return review_next(request)
+    response = review_next(request)
+    response['HX-Trigger-After-Swap'] = 'study-goal-changed'
+    return response
 
 
 @login_required
@@ -378,7 +386,7 @@ def review_undo(request: HttpRequest) -> HttpResponse:
     now = timezone.now()
     rating_previews = build_rating_previews(card, now=now)
     can_undo = _has_history_for_scope(request, scope)
-    return render(
+    response = render(
         request,
         'core/review/partials/front.html',
         {
@@ -392,6 +400,10 @@ def review_undo(request: HttpRequest) -> HttpResponse:
             'can_undo': can_undo,
         },
     )
+
+
+    response['HX-Trigger-After-Swap'] = 'study-goal-changed'
+    return response
 
 
 @login_required
@@ -460,7 +472,7 @@ def review_delete(request: HttpRequest) -> HttpResponse:
     summary = get_today_summary(request.user, deck=deck, scope=scope)
     can_undo = _has_history_for_scope(request, scope)
     if not next_card:
-        return render(
+        response = render(
             request,
             'core/review/partials/empty.html',
             {
@@ -472,9 +484,11 @@ def review_delete(request: HttpRequest) -> HttpResponse:
                 'can_undo': can_undo,
             },
         )
+        response['HX-Trigger-After-Swap'] = 'study-goal-changed'
+        return response
     ensure_state(next_card)
     rating_previews = build_rating_previews(next_card, now=timezone.now())
-    return render(
+    response = render(
         request,
         'core/review/partials/front.html',
         {
@@ -488,3 +502,5 @@ def review_delete(request: HttpRequest) -> HttpResponse:
             'can_undo': can_undo,
         },
     )
+    response['HX-Trigger-After-Swap'] = 'study-goal-changed'
+    return response

@@ -269,6 +269,14 @@ class KnowledgeMapImportForm(forms.Form):
 
 
 class UserSettingsForm(forms.ModelForm):
+    daily_study_goal = forms.IntegerField(
+        required=False, min_value=1, max_value=2_147_483_647,
+        label='Cards per study day',
+        widget=forms.NumberInput(attrs={
+            'class': 'w-full rounded-lg border border-slate-400 px-3 py-2 sm:max-w-44',
+            'aria-describedby': 'daily-goal-help',
+        }),
+    )
     new_card_daily_limit = forms.IntegerField(
         min_value=0, widget=forms.NumberInput(attrs={'class': 'w-full border rounded p-2', 'min': 0}),
     )

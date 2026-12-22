@@ -8,6 +8,7 @@ urlpatterns = [
     path('today/', review.review_today, name='today'),
     path('dashboard/', review.review_dashboard, name='dashboard'),
     path('study/', review.review_study, name='study'),
+    path('goal/', review.review_goal, name='goal'),
     path('next/', review.review_next, name='next'),
     path('reveal/', review.review_reveal, name='reveal'),
     path('grade/', review.review_grade, name='grade'),

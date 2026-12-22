@@ -360,6 +360,19 @@ class SchedulingState(models.Model):
         ordering = ['due_at']
 
 
+class StudyGoalChange(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    effective_on = models.DateField()
+    target = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'effective_on'], name='unique_study_goal_date'),
+            models.CheckConstraint(check=models.Q(target__isnull=True) | models.Q(target__gt=0),
+                                   name='positive_study_goal_target'),
+        ]
+
+
 class Review(models.Model):
     id = models.BigAutoField(primary_key=True)
     card = models.ForeignKey(Card, on_delete=models.CASCADE, related_name='reviews')
